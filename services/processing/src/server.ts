@@ -18,7 +18,15 @@ async function main() {
   await migrate(pool, readMigrations(migrationsDir));
 
   const library = createLibraryClient(config.libraryUrl, config.libraryTimeoutMs);
-  const annotations = createAnnotationRepository(pool, library);
+  const annotations = createAnnotationRepository(pool, library, {
+    maxScanPages: config.maxScanPages,
+  });
+  // Scans the last replica was reading when it stopped carry on here. They
+  // run in the background; this only registers them, before listening, so
+  // the viewer never sees a resumed scan as failed.
+  const resumed = await annotations.resumeScanJobs();
+  if (resumed.length > 0) console.log(`resuming scans of sheets ${resumed.join(", ")}`);
+
   const app = createApp({
     config,
     checkDatabase: () => checkDatabase(pool),

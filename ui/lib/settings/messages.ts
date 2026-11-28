@@ -99,9 +99,9 @@ const en = {
   "sheet.generated": "Annotations generated",
   "sheet.generate": "Generate annotations",
   "sheet.scanNote":
-    "Scanned sheets are read with optical music recognition, which takes about half a minute per page. You can leave this page.",
+    "Scanned sheets are read with optical music recognition, which takes about half a minute per page. You can leave this page: if reading stops, it carries on the next time PianoGo is opened. Flat, straight scans work best; with photos, the measures may come out wrong.",
   "sheet.scanFailed":
-    "The music in this scan could not be recognised. Clear, straight scans of printed music work best.",
+    "The music in this scan could not be recognised. Clear, straight scans of printed music work best; photos taken at an angle often fail.",
   "sheet.annotationStyle": "Annotation style",
   "sheet.piano": "Piano",
   "sheet.openInPiano": "Open in Piano",
@@ -304,9 +304,9 @@ const es: Record<MessageKey, string> = {
   "sheet.generated": "Anotaciones generadas",
   "sheet.generate": "Generar anotaciones",
   "sheet.scanNote":
-    "Las partituras escaneadas se leen con reconocimiento óptico de música, que tarda aproximadamente medio minuto por página. Puedes salir de esta página.",
+    "Las partituras escaneadas se leen con reconocimiento óptico de música, que tarda aproximadamente medio minuto por página. Puedes salir de esta página: si la lectura se detiene, continúa la próxima vez que se abra PianoGo. Los escaneos planos y rectos funcionan mejor; con fotos, los compases pueden salir mal.",
   "sheet.scanFailed":
-    "No se pudo reconocer la música de este escaneo. Los escaneos nítidos y rectos de partituras impresas funcionan mejor.",
+    "No se pudo reconocer la música de este escaneo. Los escaneos nítidos y rectos de partituras impresas funcionan mejor; las fotos tomadas en ángulo suelen fallar.",
   "sheet.annotationStyle": "Estilo de las anotaciones",
   "sheet.piano": "Piano",
   "sheet.openInPiano": "Abrir en el piano",

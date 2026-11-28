@@ -1,6 +1,6 @@
 # Databases
 
-Each service owns one Azure SQL database (in compose, one SQL Server with two databases) and creates its tables only through its own migrations (ADR-7). These diagrams match `services/library/migrations/` (001 and 002) and `services/processing/migrations/` (001). Each service user can only open its own database, so there are no foreign keys between them: `annotations.sheet_id` refers to a library sheet by value.
+Each service owns one Azure SQL database (in compose, one SQL Server with two databases) and creates its tables only through its own migrations (ADR-7). These diagrams match `services/library/migrations/` (001 and 002) and `services/processing/migrations/` (001 and 002). Each service user can only open its own database, so there are no foreign keys between them: `annotations.sheet_id` refers to a library sheet by value.
 
 ## library: `iadelino-ieu2024-library-db`
 
@@ -44,6 +44,7 @@ erDiagram
     NVARCHAR(20) status "CHECK: processing | ready | failed"
     NVARCHAR(MAX) style "CHECK ISJSON, default {}"
     DATETIME2 created_at "default SYSUTCDATETIME()"
+    INT scan_attempts "002: times handed to Audiveris, CHECK >= 0, default 0 (ADR-10)"
   }
 
   pdf_notes {
@@ -69,7 +70,7 @@ erDiagram
   }
 
   schema_migrations {
-    NVARCHAR(10) version PK "001"
+    NVARCHAR(10) version PK "001, 002"
     NVARCHAR(200) name
     CHAR(64) checksum "SHA-256 of the file"
     DATETIME2 applied_at

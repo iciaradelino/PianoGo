@@ -9,6 +9,7 @@ describe("loadConfig", () => {
       version: "dev",
       libraryUrl: "http://library:8001",
       libraryTimeoutMs: 10000,
+      maxScanPages: 10,
     });
   });
 
@@ -20,6 +21,7 @@ describe("loadConfig", () => {
       GIT_SHA: "abc123",
       LIBRARY_URL: "https://library.example.net/",
       LIBRARY_TIMEOUT_S: "2.5",
+      MAX_SCAN_PAGES: "4",
     });
     expect(config).toMatchObject({
       port: 9000,
@@ -27,6 +29,7 @@ describe("loadConfig", () => {
       version: "abc123",
       libraryUrl: "https://library.example.net",
       libraryTimeoutMs: 2500,
+      maxScanPages: 4,
     });
   });
 
@@ -44,5 +47,11 @@ describe("loadConfig", () => {
     expect(() =>
       loadConfig({ DATABASE_URL: "Server=db", LIBRARY_TIMEOUT_S: value }),
     ).toThrow("LIBRARY_TIMEOUT_S");
+  });
+
+  it.each(["0", "-2", "2.5", "many"])("rejects MAX_SCAN_PAGES=%s", (value) => {
+    expect(() => loadConfig({ DATABASE_URL: "Server=db", MAX_SCAN_PAGES: value })).toThrow(
+      "MAX_SCAN_PAGES",
+    );
   });
 });

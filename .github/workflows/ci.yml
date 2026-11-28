@@ -157,6 +157,24 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Processing's image is first built into the local Docker and checked
+      # with the real Audiveris on a known scan (the unit tests fake it,
+      # ADR-9), so an image that cannot read scans is never pushed.
+      - name: Build the processing image for the Audiveris smoke test
+        if: matrix.service == 'processing'
+        uses: docker/build-push-action@v6
+        with:
+          context: services/processing
+          build-args: GIT_SHA=${{ github.sha }}
+          load: true
+          tags: pianogo-processing:smoke
+      - name: Audiveris smoke test
+        if: matrix.service == 'processing'
+        timeout-minutes: 10
+        run: |
+          docker run --rm -v "$PWD/services/processing/tests/smoke:/smoke:ro" \
+            --entrypoint node pianogo-processing:smoke /smoke/audiveris.smoke.mjs
+      # The same build, from the builder's cache, pushed under its SHA.
       - uses: docker/build-push-action@v6
         with:
           context: services/${{ matrix.service }}

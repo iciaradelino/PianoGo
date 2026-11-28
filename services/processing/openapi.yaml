@@ -103,6 +103,15 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
               example: { error: Sheet not found. }
+        "422":
+          description: |
+            The sheet is a scan with more pages than MAX_SCAN_PAGES (10 by
+            default), so it is not handed to Audiveris.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example:
+                error: This scan has 14 pages. Scans of up to 10 pages can be read; split it into shorter files and upload them separately.
         "413": { $ref: "#/components/responses/BodyTooLarge" }
         "500": { $ref: "#/components/responses/ServerError" }
         "503":

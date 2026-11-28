@@ -88,12 +88,16 @@ flowchart TB
 
   subgraph PRO["processing: Container App iadelino-ieu2024-processing"]
     PR["routes.ts<br/>GET/POST/PATCH/DELETE /annotations<br/>GET /annotations/notes · GET /health"]
-    PRepo["repository.ts<br/>generateAnnotations · getAnnotation · …"]
+    PRepo["repository.ts<br/>generateAnnotations · getAnnotation<br/>resumeScanJobs (at startup) · …"]
     PDF["pdf/: read notes from vector PDFs"]
+    OMR["omr/: run Audiveris, one scan at a time<br/>read its .omr project"]
+    AUD["Audiveris 5.11.0 (Java)<br/>in the image, spawned per scan"]
     LC["library-client.ts<br/>fetch with a 10 s timeout"]
     PMig["migrate.ts<br/>runs migrations at startup"]
     PR --> PRepo
     PRepo --> PDF
+    PRepo --> OMR
+    OMR --> AUD
     PRepo --> LC
   end
 
@@ -119,4 +123,4 @@ What changed from the monolith:
 | `DELETE /api/sheets/[id]` deleted annotations and the sheet | the UI deletes the sheet in library, then the annotation in processing (best effort) |
 | uploads and previews on the local disk | file bytes in `sheets.file_bytes`, previews in memory only |
 | schema created on first boot | numbered migrations, applied at startup (ADR-7) |
-| scanned PDFs read with Audiveris | not on Azure: scans answer 503 (ADR-10) |
+| scanned PDFs read with Audiveris, if installed on the machine | Audiveris in processing's image on a 1 vCPU, 2 GiB replica; interrupted scans resume, up to 10 pages (ADR-10) |
