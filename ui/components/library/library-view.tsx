@@ -1,6 +1,6 @@
 "use client";
 
-import { FileMusic, Search } from "lucide-react";
+import { FileMusic, ListChecks, Search, SignalMedium, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   difficulties,
@@ -10,6 +10,7 @@ import {
   type Sheet,
 } from "@/lib/library/model";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardDescription,
@@ -22,10 +23,11 @@ import {
   Select,
   SelectContent,
   SelectItem,
+  SelectSeparator,
   SelectTrigger,
-  SelectValue,
 } from "@/components/ui/select";
 import { useSettings } from "@/components/settings/settings-provider";
+import { DifficultyBars, StatusIcon } from "./sheet-markers";
 import { SheetPreview } from "./sheet-preview";
 
 type LibraryViewProps = {
@@ -44,21 +46,38 @@ export function LibraryView({
   const [difficulty, setDifficulty] = useState<"all" | Difficulty>("all");
   const [status, setStatus] = useState<"all" | PracticeStatus>("all");
 
-  const sheets = useMemo(() => {
+  // Each filter counts what the other filters and the search leave, so the
+  // numbers in a menu say how many sheets picking that option would show.
+  const { sheets, difficultyCounts, statusCounts } = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase();
-
-    return allSheets.filter((sheet) => {
-      const matchesQuery =
+    const searched = allSheets.filter(
+      (sheet) =>
         normalizedQuery.length === 0 ||
         sheet.title.toLocaleLowerCase().includes(normalizedQuery) ||
-        sheet.composer.toLocaleLowerCase().includes(normalizedQuery);
-      const matchesDifficulty =
-        difficulty === "all" || sheet.difficulty === difficulty;
-      const matchesStatus = status === "all" || sheet.status === status;
+        sheet.composer.toLocaleLowerCase().includes(normalizedQuery),
+    );
+    const byStatus = searched.filter(
+      (sheet) => status === "all" || sheet.status === status,
+    );
+    const byDifficulty = searched.filter(
+      (sheet) => difficulty === "all" || sheet.difficulty === difficulty,
+    );
+    const count = <T extends string>(rows: Sheet[], key: (sheet: Sheet) => T) => {
+      const counts = new Map<T | "all", number>([["all", rows.length]]);
+      for (const row of rows) counts.set(key(row), (counts.get(key(row)) ?? 0) + 1);
+      return counts;
+    };
 
-      return matchesQuery && matchesDifficulty && matchesStatus;
-    });
+    return {
+      sheets: byStatus.filter(
+        (sheet) => difficulty === "all" || sheet.difficulty === difficulty,
+      ),
+      difficultyCounts: count(byStatus, (sheet) => sheet.difficulty),
+      statusCounts: count(byDifficulty, (sheet) => sheet.status),
+    };
   }, [allSheets, difficulty, query, status]);
+
+  const filtered = difficulty !== "all" || status !== "all";
 
   return (
     <section className="library-view">
@@ -80,13 +99,38 @@ export function LibraryView({
           }
           value={difficulty}
         >
-          <SelectTrigger aria-label={t("library.filterDifficulty")}>
-            <SelectValue placeholder={t("library.difficulty")} />
+          <SelectTrigger
+            aria-label={t("library.filterDifficulty")}
+            className="library-filter"
+            data-active={difficulty !== "all"}
+          >
+            {difficulty === "all" ? (
+              <SignalMedium aria-hidden="true" className="library-filter-icon" />
+            ) : (
+              <DifficultyBars difficulty={difficulty} />
+            )}
+            <span>
+              {difficulty === "all"
+                ? t("library.difficulty")
+                : t(`difficulty.${difficulty}`)}
+            </span>
           </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{t("library.allDifficulties")}</SelectItem>
+          <SelectContent
+            align="end"
+            className="library-filter-menu"
+            position="popper"
+          >
+            <SelectItem aside={difficultyCounts.get("all")} value="all">
+              {t("library.allDifficulties")}
+            </SelectItem>
+            <SelectSeparator />
             {difficulties.map((option) => (
-              <SelectItem key={option} value={option}>
+              <SelectItem
+                aside={difficultyCounts.get(option) ?? 0}
+                key={option}
+                value={option}
+              >
+                <DifficultyBars difficulty={option} />
                 {t(`difficulty.${option}`)}
               </SelectItem>
             ))}
@@ -97,18 +141,56 @@ export function LibraryView({
           onValueChange={(value) => setStatus(value as "all" | PracticeStatus)}
           value={status}
         >
-          <SelectTrigger aria-label={t("library.filterStatus")}>
-            <SelectValue placeholder={t("library.status")} />
+          <SelectTrigger
+            aria-label={t("library.filterStatus")}
+            className="library-filter"
+            data-active={status !== "all"}
+          >
+            {status === "all" ? (
+              <ListChecks aria-hidden="true" className="library-filter-icon" />
+            ) : (
+              <StatusIcon status={status} />
+            )}
+            <span>
+              {status === "all" ? t("library.status") : t(`status.${status}`)}
+            </span>
           </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{t("library.allStatuses")}</SelectItem>
+          <SelectContent
+            align="end"
+            className="library-filter-menu"
+            position="popper"
+          >
+            <SelectItem aside={statusCounts.get("all")} value="all">
+              {t("library.allStatuses")}
+            </SelectItem>
+            <SelectSeparator />
             {practiceStatuses.map((option) => (
-              <SelectItem key={option} value={option}>
+              <SelectItem
+                aside={statusCounts.get(option) ?? 0}
+                key={option}
+                value={option}
+              >
+                <StatusIcon status={option} />
                 {t(`status.${option}`)}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
+
+        {filtered ? (
+          <Button
+            className="library-clear"
+            onClick={() => {
+              setDifficulty("all");
+              setStatus("all");
+            }}
+            size="sm"
+            variant="ghost"
+          >
+            <X aria-hidden="true" data-icon="inline-start" />
+            {t("library.clearFilters")}
+          </Button>
+        ) : null}
       </div>
 
       <p className="library-count">
@@ -140,9 +222,11 @@ export function LibraryView({
                 </CardHeader>
                 <CardFooter className="sheet-card-footer">
                   <Badge variant="outline">
+                    <DifficultyBars difficulty={sheet.difficulty} />
                     {t(`difficulty.${sheet.difficulty}`)}
                   </Badge>
                   <Badge variant="secondary">
+                    <StatusIcon status={sheet.status} />
                     {t(`status.${sheet.status}`)}
                   </Badge>
                 </CardFooter>
