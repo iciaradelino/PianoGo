@@ -278,6 +278,7 @@ export function AppShell() {
                 ) : null}
                 {value === "piano" ? (
                   <PianoView
+                    onCloseSheet={() => setSelectedSheet(null)}
                     onOpenSheet={setSelectedSheet}
                     sheet={selectedSheet}
                     sheets={sheets ?? []}

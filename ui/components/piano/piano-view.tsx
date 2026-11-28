@@ -1,6 +1,13 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Play, Square, X } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  MousePointerClick,
+  Play,
+  Square,
+  X,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useSettings } from "@/components/settings/settings-provider";
@@ -70,9 +77,27 @@ type PianoViewProps = {
   sheet?: Sheet | null;
   sheets: Sheet[];
   onOpenSheet: (sheet: Sheet) => void;
+  onCloseSheet: () => void;
 };
 
-export function PianoView({ sheet, sheets, onOpenSheet }: PianoViewProps) {
+/** A key on the computer keyboard, drawn as a key cap. */
+function Shortcut({ keys, label }: { keys: string[]; label: string }) {
+  return (
+    <span className="piano-shortcut">
+      {keys.map((key) => (
+        <kbd key={key}>{key}</kbd>
+      ))}
+      {label}
+    </span>
+  );
+}
+
+export function PianoView({
+  sheet,
+  sheets,
+  onOpenSheet,
+  onCloseSheet,
+}: PianoViewProps) {
   const { t } = useSettings();
   const visibleCount = useVisibleWhiteKeys(Boolean(sheet));
   const [selectedMidi, setSelectedMidi] = useState(60);
@@ -93,7 +118,11 @@ export function PianoView({ sheet, sheets, onOpenSheet }: PianoViewProps) {
     setSeenSheetId(sheet?.id);
     setMeasures(null);
     setPreviewId(null);
-    setRightStart(MIDDLE_WHITE_INDEX);
+    // Free play centres middle C on its wider keyboard; with a sheet it starts
+    // the right hand's keyboard.
+    setRightStart(
+      sheet ? MIDDLE_WHITE_INDEX : clampWindow(MIDDLE_WHITE_INDEX - 10, 21),
+    );
     setLeftStart(MIDDLE_WHITE_INDEX - HAND_WHITE_KEYS);
     practice.clear();
   }
@@ -170,113 +199,161 @@ export function PianoView({ sheet, sheets, onOpenSheet }: PianoViewProps) {
     ...keyMarks(practice.measure, "right"),
   ]);
 
-  return (
-    <section
-      className={sheet ? "piano-view piano-view-with-sheet" : "piano-view"}
-    >
-      {sheet ? (
-        <aside className="piano-sheet" aria-label={t("piano.sheetMusic", { title: sheet.title })}>
-          <div className="piano-sheet-canvas">
-            <LinkedScore link={link} sheet={sheet} />
-          </div>
-        </aside>
-      ) : null}
-      <div className="piano-stage">
-        {sheet ? null : (
-          <div className="selected-note">
-            <SheetPicker onOpenSheet={onOpenSheet} sheets={sheets} />
-            <div className="selected-note-readout">
-              <span>{t("piano.selectedNote")}</span>
-              <strong aria-live="polite">{selectedKey.label}</strong>
-            </div>
-          </div>
-        )}
-
-        {sheet ? (
-          <div className="measure-bar">
-            {practice.measure ? (
-              <>
-                <div className="measure-nav">
-                  <Button
-                    aria-label={t("piano.previousMeasure")}
-                    disabled={!practice.hasPrevious}
-                    onClick={() => practice.step(-1)}
-                    size="icon-sm"
-                    variant="outline"
-                  >
-                    <ChevronLeft aria-hidden="true" />
-                  </Button>
-                  <strong aria-live="polite">
-                    {t("piano.measure", { number: practice.measure.number })}
-                  </strong>
-                  <Button
-                    aria-label={t("piano.nextMeasure")}
-                    disabled={!practice.hasNext}
-                    onClick={() => practice.step(1)}
-                    size="icon-sm"
-                    variant="outline"
-                  >
-                    <ChevronRight aria-hidden="true" />
-                  </Button>
-                </div>
-                <Button
-                  aria-pressed={practice.playing}
-                  onClick={practice.togglePlay}
-                  size="sm"
-                >
-                  {practice.playing ? (
-                    <Square aria-hidden="true" />
-                  ) : (
-                    <Play aria-hidden="true" />
-                  )}
-                  {practice.playing ? t("piano.stop") : t("piano.playMeasure")}
-                </Button>
-                <Button
-                  aria-label={t("piano.clearMeasure")}
-                  className="measure-clear"
-                  onClick={practice.clear}
-                  size="icon-sm"
-                  variant="ghost"
-                >
-                  <X aria-hidden="true" />
-                </Button>
-              </>
-            ) : measures === null ? null : (
-              <p>
-                {measures.length > 0
-                  ? t("piano.clickNoteHint")
-                  : t("piano.noLinkedNotes")}
-              </p>
+  const overview = (
+    <div className="keyboard-overview">
+      <div className="overview-heading">
+        <span>{t("piano.fullKeyboard")}</span>
+        <span>
+          {PIANO_KEYS[0].label}–{PIANO_KEYS[PIANO_KEYS.length - 1].label}
+        </span>
+      </div>
+      <div aria-hidden="true" className="overview-track">
+        {PIANO_KEYS.map((key) => (
+          <span
+            className={key.isBlack ? "overview-black" : "overview-white"}
+            data-hand={allMarks.get(key.midi)?.hand}
+            data-selected={!practice.measure && key.midi === selectedMidi}
+            data-visible={windows.some((start) =>
+              inWindow(key, clampWindow(start, visibleCount), visibleCount),
             )}
+            key={key.midi}
+          />
+        ))}
+      </div>
+    </div>
+  );
+
+  if (!sheet) {
+    return (
+      <section className="piano-view">
+        <div className="score-toolbar piano-toolbar">
+          <SheetPicker onOpenSheet={onOpenSheet} sheets={sheets} />
+          <span className="piano-toolbar-hint">{t("piano.openSheetHint")}</span>
+          <div className="piano-readout">
+            <span>{t("piano.selectedNote")}</span>
+            <strong aria-live="polite">{selectedKey.label}</strong>
           </div>
-        ) : null}
+        </div>
+
+        <div className="piano-stage">
+          <div className="keyboard-frame">
+            {keyboardFor("right")}
+            <p className="piano-free-hint">{t("piano.freePlayHint")}</p>
+          </div>
+          {overview}
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="piano-view piano-view-with-sheet">
+      <aside
+        aria-label={t("piano.sheetMusic", { title: sheet.title })}
+        className="piano-sheet"
+      >
+        <div className="score-toolbar piano-sheet-toolbar">
+          <div className="piano-sheet-title">
+            <strong>{sheet.title}</strong>
+            <span>{sheet.composer}</span>
+          </div>
+          <div className="piano-sheet-actions">
+            <SheetPicker
+              label={t("piano.changeSheet")}
+              onOpenSheet={onOpenSheet}
+              sheets={sheets}
+              variant="ghost"
+            />
+            <Button
+              aria-label={t("piano.closeSheet")}
+              onClick={onCloseSheet}
+              size="icon-sm"
+              title={t("piano.closeSheet")}
+              variant="ghost"
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+        <div className="piano-sheet-canvas">
+          <LinkedScore link={link} sheet={sheet} />
+        </div>
+      </aside>
+
+      <div className="piano-stage">
+        <div className="score-toolbar piano-toolbar measure-bar">
+          {practice.measure ? (
+            <>
+              <div className="measure-nav">
+                <Button
+                  aria-label={t("piano.previousMeasure")}
+                  disabled={!practice.hasPrevious}
+                  onClick={() => practice.step(-1)}
+                  size="icon-sm"
+                  variant="outline"
+                >
+                  <ChevronLeft aria-hidden="true" />
+                </Button>
+                <strong aria-live="polite">
+                  {t("piano.measure", { number: practice.measure.number })}
+                </strong>
+                <Button
+                  aria-label={t("piano.nextMeasure")}
+                  disabled={!practice.hasNext}
+                  onClick={() => practice.step(1)}
+                  size="icon-sm"
+                  variant="outline"
+                >
+                  <ChevronRight aria-hidden="true" />
+                </Button>
+              </div>
+              <Button
+                aria-pressed={practice.playing}
+                onClick={practice.togglePlay}
+                size="sm"
+              >
+                {practice.playing ? (
+                  <Square aria-hidden="true" />
+                ) : (
+                  <Play aria-hidden="true" />
+                )}
+                {practice.playing ? t("piano.stop") : t("piano.playMeasure")}
+              </Button>
+              <Button
+                aria-label={t("piano.clearMeasure")}
+                className="measure-clear"
+                onClick={practice.clear}
+                size="icon-sm"
+                title={t("piano.clearMeasure")}
+                variant="ghost"
+              >
+                <X aria-hidden="true" />
+              </Button>
+            </>
+          ) : measures === null ? null : (
+            <p className="measure-hint">
+              <MousePointerClick aria-hidden="true" size={15} />
+              {measures.length > 0
+                ? t("piano.clickNoteHint")
+                : t("piano.noLinkedNotes")}
+            </p>
+          )}
+        </div>
 
         <div className="keyboard-frame">
           {keyboardFor("right")}
-          {sheet ? keyboardFor("left") : null}
+          {keyboardFor("left")}
         </div>
 
-        <div className="keyboard-overview">
-          <div className="overview-heading">
-            <span>{t("piano.fullKeyboard")}</span>
-            <span>
-              {PIANO_KEYS[0].label}–{PIANO_KEYS[PIANO_KEYS.length - 1].label}
-            </span>
+        {practice.measure ? (
+          <div className="piano-shortcuts">
+            <Shortcut keys={["←", "→"]} label={t("piano.shortcutMeasures")} />
+            <Shortcut keys={[t("piano.keySpace")]} label={t("piano.shortcutPlay")} />
+            <Shortcut keys={["Esc"]} label={t("piano.shortcutClear")} />
           </div>
-          <div aria-hidden="true" className="overview-track">
-            {PIANO_KEYS.map((key) => (
-              <span
-                className={key.isBlack ? "overview-black" : "overview-white"}
-                data-hand={allMarks.get(key.midi)?.hand}
-                data-selected={!practice.measure && key.midi === selectedMidi}
-                data-visible={windows.some((start) =>
-                  inWindow(key, clampWindow(start, visibleCount), visibleCount),
-                )}
-                key={key.midi}
-              />
-            ))}
-          </div>
-        </div>
+        ) : null}
+
+        {overview}
       </div>
     </section>
   );

@@ -12,10 +12,18 @@ import type { Sheet } from "@/lib/library/model";
 type SheetPickerProps = {
   sheets: Sheet[];
   onOpenSheet: (sheet: Sheet) => void;
+  /** Button text; "Open sheet" unless a sheet is already open. */
+  label?: string;
+  variant?: "default" | "outline" | "ghost";
 };
 
 /** The "Open sheet" button, with the library in a dropdown under it. */
-export function SheetPicker({ sheets, onOpenSheet }: SheetPickerProps) {
+export function SheetPicker({
+  sheets,
+  onOpenSheet,
+  label,
+  variant = "outline",
+}: SheetPickerProps) {
   const { t } = useSettings();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -38,9 +46,9 @@ export function SheetPicker({ sheets, onOpenSheet }: SheetPickerProps) {
   return (
     <Popover.Root onOpenChange={handleOpenChange} open={open}>
       <Popover.Trigger asChild>
-        <Button size="sm" variant="outline">
+        <Button size="sm" variant={variant}>
           <FileMusic aria-hidden="true" />
-          {t("piano.openSheet")}
+          {label ?? t("piano.openSheet")}
         </Button>
       </Popover.Trigger>
       <Popover.Portal>
