@@ -159,6 +159,7 @@ const en = {
   "style.black": "Black",
   "style.octaveNumbers": "Octave numbers",
 
+  "settings.lead": "Choose how PianoGo looks and which language it speaks.",
   "settings.appearance": "Appearance",
   "settings.theme": "Theme",
   "settings.themeHint": "System follows your device's light or dark setting.",
@@ -354,6 +355,7 @@ const es: Record<MessageKey, string> = {
   "style.black": "Negro",
   "style.octaveNumbers": "Números de octava",
 
+  "settings.lead": "Elige cómo se ve PianoGo y en qué idioma te habla.",
   "settings.appearance": "Apariencia",
   "settings.theme": "Tema",
   "settings.themeHint":

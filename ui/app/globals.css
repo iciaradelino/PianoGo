@@ -747,31 +747,72 @@ button {
   }
 }
 
+/* Settings (components/settings/settings-view.tsx). */
 .settings-view {
   display: grid;
-  gap: 2rem;
-  width: min(100%, 28rem);
-  margin: 0 auto 0 0;
+  align-content: start;
+  gap: 1rem;
+  width: 100%;
+  max-width: 48rem;
   padding: 1.5rem 2rem 2rem;
 }
 
-.settings-section h2 {
+.settings-header {
+  margin-bottom: 0.5rem;
+}
+
+.settings-header h1 {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: 1.375rem;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: -0.02em;
 }
 
-.settings-section .sheet-field [data-slot="select-trigger"] {
-  width: 100%;
+.settings-header p {
+  margin: 0.25rem 0 0;
+  color: var(--app-text-muted);
+  font-size: 0.875rem;
 }
 
-.settings-view .segmented-control button {
-  display: inline-flex;
+.settings-card {
+  border: 1px solid var(--app-border);
+  border-radius: 0.75rem;
+  background: var(--app-surface);
+  padding: 1.25rem;
+}
+
+.settings-card-heading {
+  min-width: 0;
+}
+
+.settings-card-heading h2 {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.settings-card-heading p {
+  margin: 0.25rem 0 0;
+  color: var(--app-text-muted);
+  font-size: 0.8125rem;
+}
+
+.settings-row {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+
+.settings-row > :last-child {
+  flex: none;
+}
+
+.settings-language {
+  width: 14rem;
+}
+
+.settings-language button {
   height: 2rem;
 }
 
@@ -781,8 +822,159 @@ button {
   font-size: 0.75rem;
 }
 
-.settings-welcome-button {
-  justify-self: start;
+.theme-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.theme-option {
+  display: grid;
+  gap: 0.625rem;
+  min-width: 0;
+  border: 1px solid var(--app-border);
+  border-radius: 0.75rem;
+  background: var(--app-surface);
+  padding: 0.5rem 0.5rem 0.625rem;
+  color: var(--app-text-soft);
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.theme-option:hover {
+  border-color: var(--app-border-strong);
+}
+
+.theme-option[aria-checked="true"] {
+  border-color: var(--app-text);
+  box-shadow: 0 0 0 1px var(--app-text);
+  color: var(--app-text);
+  font-weight: 500;
+}
+
+.theme-option:focus-visible {
+  outline: 2px solid var(--app-info);
+  outline-offset: 2px;
+}
+
+.theme-option-label {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0 0.25rem;
+}
+
+.theme-option-check {
+  margin-left: auto;
+}
+
+.theme-preview {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: 0.5rem;
+}
+
+.theme-preview-dark-half {
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
+/* Fixed colours: each drawing shows its own theme, whatever is active. */
+.theme-mock {
+  --mock-bg: #ffffff;
+  --mock-side: #fafafa;
+  --mock-line: #e4e4e7;
+  --mock-strong: #a1a1aa;
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 28% 1fr;
+  background: var(--mock-bg);
+}
+
+.theme-mock[data-variant="dark"] {
+  --mock-bg: #0f0f11;
+  --mock-side: #18181b;
+  --mock-line: #3f3f46;
+  --mock-strong: #71717a;
+}
+
+.theme-mock-sidebar,
+.theme-mock-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.5rem;
+}
+
+.theme-mock-sidebar {
+  border-right: 1px solid var(--mock-line);
+  background: var(--mock-side);
+}
+
+.theme-mock span span {
+  height: 0.3rem;
+  border-radius: 999px;
+  background: var(--mock-line);
+}
+
+.theme-mock-sidebar span:first-child,
+.theme-mock-main span:first-child {
+  width: 70%;
+  background: var(--mock-strong);
+}
+
+.theme-mock-main span:nth-child(2) {
+  flex: 1;
+  border-radius: 0.25rem;
+}
+
+.theme-mock-main span:last-child {
+  width: 55%;
+}
+
+@media (max-width: 36rem) {
+  .settings-view {
+    padding: 1.25rem;
+  }
+
+  .settings-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1rem;
+  }
+
+  .settings-language {
+    width: 100%;
+  }
+
+  .theme-options {
+    gap: 0.5rem;
+  }
+
+  .theme-option {
+    padding: 0.375rem 0.375rem 0.5rem;
+    font-size: 0.75rem;
+  }
+
+  .theme-option-label {
+    gap: 0.25rem;
+    padding: 0;
+  }
+
+  .theme-option-label svg:first-child,
+  .theme-option-check {
+    display: none;
+  }
 }
 
 /* Welcome screen (components/welcome-screen.tsx). The theme script sets

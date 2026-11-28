@@ -1,21 +1,14 @@
 "use client";
 
-import { Monitor, Moon, Sparkles, Sun } from "lucide-react";
+import { Check, Monitor, Moon, Sparkles, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { languageNames } from "@/lib/settings/messages";
-import {
-  languages,
-  type Language,
-  type Theme,
-} from "@/lib/settings/preferences";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { languages, type Theme } from "@/lib/settings/preferences";
 import { useSettings } from "./settings-provider";
+
+type SettingsViewProps = {
+  onShowWelcome: () => void;
+};
 
 const themeOptions = [
   { value: "light", label: "settings.light", icon: Sun },
@@ -23,78 +16,122 @@ const themeOptions = [
   { value: "system", label: "settings.system", icon: Monitor },
 ] as const;
 
-type SettingsViewProps = {
-  onShowWelcome: () => void;
-};
+/** A tiny drawing of the app in a theme, so the choice is visible. */
+function ThemePreview({ theme }: { theme: Theme }) {
+  const mock = (variant: "light" | "dark") => (
+    <span className="theme-mock" data-variant={variant}>
+      <span className="theme-mock-sidebar">
+        <span />
+        <span />
+        <span />
+      </span>
+      <span className="theme-mock-main">
+        <span />
+        <span />
+        <span />
+      </span>
+    </span>
+  );
+
+  return (
+    <span aria-hidden="true" className="theme-preview">
+      {theme === "system" ? (
+        <>
+          {mock("light")}
+          <span className="theme-preview-dark-half">{mock("dark")}</span>
+        </>
+      ) : (
+        mock(theme)
+      )}
+    </span>
+  );
+}
 
 export function SettingsView({ onShowWelcome }: SettingsViewProps) {
   const { language, theme, setLanguage, setTheme, t } = useSettings();
 
   return (
     <section className="settings-view">
-      <div className="settings-section">
-        <h2>{t("settings.appearance")}</h2>
-        <div className="sheet-field">
-          <span>{t("settings.theme")}</span>
+      <header className="settings-header">
+        <h1>{t("nav.settings")}</h1>
+        <p>{t("settings.lead")}</p>
+      </header>
+
+      <section aria-labelledby="settings-appearance" className="settings-card">
+        <div className="settings-card-heading">
+          <h2 id="settings-appearance">{t("settings.appearance")}</h2>
+          <p>{t("settings.themeHint")}</p>
+        </div>
+        <div
+          aria-label={t("settings.theme")}
+          className="theme-options"
+          role="radiogroup"
+        >
+          {themeOptions.map(({ value, label, icon: Icon }) => (
+            <button
+              aria-checked={theme === value}
+              className="theme-option"
+              key={value}
+              onClick={() => setTheme(value)}
+              role="radio"
+              type="button"
+            >
+              <ThemePreview theme={value} />
+              <span className="theme-option-label">
+                <Icon aria-hidden="true" size={14} />
+                {t(label)}
+                {theme === value ? (
+                  <Check
+                    aria-hidden="true"
+                    className="theme-option-check"
+                    size={14}
+                  />
+                ) : null}
+              </span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section aria-labelledby="settings-language" className="settings-card">
+        <div className="settings-row">
+          <div className="settings-card-heading">
+            <h2 id="settings-language">{t("settings.language")}</h2>
+            <p>{t("settings.languageHint")}</p>
+          </div>
           <div
-            aria-label={t("settings.theme")}
-            className="segmented-control"
+            aria-labelledby="settings-language"
+            className="segmented-control settings-language"
             role="radiogroup"
           >
-            {themeOptions.map(({ value, label, icon: Icon }) => (
+            {languages.map((option) => (
               <button
-                aria-checked={theme === value}
-                key={value}
-                onClick={() => setTheme(value as Theme)}
+                aria-checked={language === option}
+                key={option}
+                lang={option}
+                onClick={() => setLanguage(option)}
                 role="radio"
                 type="button"
               >
-                <Icon aria-hidden="true" size={14} />
-                {t(label)}
+                {languageNames[option]}
               </button>
             ))}
           </div>
-          <p className="settings-hint">{t("settings.themeHint")}</p>
         </div>
-      </div>
+      </section>
 
-      <div className="settings-section">
-        <h2>{t("settings.language")}</h2>
-        <div className="sheet-field">
-          <span>{t("settings.language")}</span>
-          <Select
-            onValueChange={(value) => setLanguage(value as Language)}
-            value={language}
-          >
-            <SelectTrigger aria-label={t("settings.language")}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {languages.map((option) => (
-                <SelectItem key={option} lang={option} value={option}>
-                  {languageNames[option]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="settings-hint">{t("settings.languageHint")}</p>
-        </div>
-      </div>
-
-      <div className="settings-section">
-        <h2>{t("settings.welcome")}</h2>
-        <div className="sheet-field">
-          <Button
-            className="settings-welcome-button"
-            onClick={onShowWelcome}
-            variant="outline"
-          >
+      <section aria-labelledby="settings-welcome" className="settings-card">
+        <div className="settings-row">
+          <div className="settings-card-heading">
+            <h2 id="settings-welcome">{t("settings.welcome")}</h2>
+            <p>{t("settings.welcomeHint")}</p>
+          </div>
+          <Button onClick={onShowWelcome} variant="outline">
             <Sparkles aria-hidden="true" data-icon="inline-start" />
             {t("settings.showWelcome")}
           </Button>
-          <p className="settings-hint">{t("settings.welcomeHint")}</p>
         </div>
-      </div>
+      </section>
     </section>
   );
 }
