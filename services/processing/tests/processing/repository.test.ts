@@ -5,6 +5,7 @@ import { readOmrProject } from "../../src/processing/omr/read-omr";
 import { extractPdfNotes, type PdfPageNote } from "../../src/processing/pdf/extract";
 import {
   createAnnotationRepository,
+  MAX_SCAN_ATTEMPTS,
   type AnnotationRepository,
 } from "../../src/processing/repository";
 import { describeWithDatabase, useTestDatabase } from "../helpers/database";
@@ -60,6 +61,33 @@ describeWithDatabase("annotation repository", () => {
   beforeAll(() => {
     annotations = createAnnotationRepository(database.pool(), readSheetFile);
   });
+
+  async function insertAnnotation(sheetId: number, status: string, attempts: number) {
+    await database
+      .pool()
+      .request()
+      .input("sheetId", sheetId)
+      .input("status", status)
+      .input("attempts", attempts)
+      .query(
+        `INSERT INTO annotations (sheet_id, status, scan_attempts)
+         VALUES (@sheetId, @status, @attempts)`,
+      );
+  }
+
+  async function attemptsOf(sheetId: number) {
+    const rows = await database
+      .pool()
+      .request()
+      .input("sheetId", sheetId)
+      .query(`SELECT scan_attempts AS n FROM annotations WHERE sheet_id = @sheetId`);
+    return rows.recordset[0]?.n as number | undefined;
+  }
+
+  async function waitFor(condition: () => boolean) {
+    for (let i = 0; i < 100 && !condition(); i++) await new Promise((r) => setTimeout(r, 10));
+    expect(condition()).toBe(true);
+  }
 
   beforeEach(async () => {
     await database.empty("pdf_notes", "annotations");
@@ -242,6 +270,127 @@ describeWithDatabase("annotation repository", () => {
         expect((await annotations.getAnnotation(6))?.status).toBe("failed");
         expect(await annotations.getPdfNotes(6)).toEqual([]);
       });
+
+      it("starts counting attempts from 1 whenever a scan is asked for", async () => {
+        await insertAnnotation(7, "failed", MAX_SCAN_ATTEMPTS);
+        runAudiveris.mockResolvedValue(Buffer.from("omr"));
+        readProject.mockReturnValue([note()]);
+        await annotations.generateAnnotations(7);
+        await annotations.idle();
+
+        expect(await attemptsOf(7)).toBe(1);
+      });
+
+      it("refuses scans longer than the page limit without starting Audiveris", async () => {
+        const short = createAnnotationRepository(database.pool(), readSheetFile, {
+          maxScanPages: 1,
+        });
+        extract.mockResolvedValue({ pages: [...onePage, ...onePage], pagesWithStaves: 0, notes: [] });
+
+        expect(await short.generateAnnotations(8)).toEqual({
+          ok: false,
+          reason: "too-many-pages",
+          pages: 2,
+          maxPages: 1,
+        });
+        expect(runAudiveris).not.toHaveBeenCalled();
+        expect((await short.getAnnotation(8))?.status).toBe("none");
+      });
+    });
+  });
+
+  describe("resumeScanJobs", () => {
+    // A fresh repository stands for a replica that has just started.
+    let restarted: AnnotationRepository;
+
+    beforeEach(() => {
+      restarted = createAnnotationRepository(database.pool(), readSheetFile, {
+        libraryRetryDelayMs: 0,
+      });
+      extract.mockResolvedValue({ pages: onePage, pagesWithStaves: 0, notes: [] });
+      jest.spyOn(console, "error").mockImplementation(() => {});
+    });
+
+    afterEach(() => jest.mocked(console.error).mockRestore());
+
+    it("carries on with a scan the last replica was reading, still showing it as processing", async () => {
+      await insertAnnotation(4, "processing", 1);
+      let finish!: (project: Buffer) => void;
+      runAudiveris.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+      readProject.mockReturnValue([note({ step: "E" })]);
+
+      expect(await restarted.resumeScanJobs()).toEqual([4]);
+      expect((await restarted.getAnnotation(4))?.status).toBe("processing");
+
+      // The scan is fetched again and its pages measured before Audiveris runs.
+      await waitFor(() => runAudiveris.mock.calls.length === 1);
+      expect(runAudiveris.mock.calls[0][0]).toEqual(Buffer.from("%PDF"));
+      expect(await attemptsOf(4)).toBe(2);
+      // Audiveris names no page in a one-page book, so the scan starts on page 1.
+      expect((await restarted.getAnnotation(4))?.progress).toEqual({ sheet: 1, sheets: 1 });
+
+      finish(Buffer.from("omr"));
+      await restarted.idle();
+      expect((await restarted.getAnnotation(4))?.status).toBe("ready");
+      expect((await restarted.getPdfNotes(4)).map((n) => n.step)).toEqual(["E"]);
+    });
+
+    it(`gives up on a scan already tried ${MAX_SCAN_ATTEMPTS} times`, async () => {
+      await insertAnnotation(5, "processing", MAX_SCAN_ATTEMPTS);
+
+      expect(await restarted.resumeScanJobs()).toEqual([]);
+      expect((await restarted.getAnnotation(5))?.status).toBe("failed");
+      expect(runAudiveris).not.toHaveBeenCalled();
+    });
+
+    it("waits for a library that is still starting", async () => {
+      await insertAnnotation(6, "processing", 1);
+      readSheetFile.mockClear();
+      readSheetFile.mockResolvedValueOnce({ ok: false, reason: "unavailable" });
+      runAudiveris.mockResolvedValue(Buffer.from("omr"));
+      readProject.mockReturnValue([note()]);
+
+      await restarted.resumeScanJobs();
+      await restarted.idle();
+
+      expect(readSheetFile).toHaveBeenCalledTimes(2);
+      expect((await restarted.getAnnotation(6))?.status).toBe("ready");
+    });
+
+    it("fails a scan whose library never answers, or whose sheet is gone", async () => {
+      await insertAnnotation(503, "processing", 1);
+      await insertAnnotation(404, "processing", 1);
+
+      expect(await restarted.resumeScanJobs()).toEqual([404, 503]);
+      await restarted.idle();
+
+      expect((await restarted.getAnnotation(503))?.status).toBe("failed");
+      expect((await restarted.getAnnotation(404))?.status).toBe("failed");
+      expect(runAudiveris).not.toHaveBeenCalled();
+    });
+
+    it("does not bring back the annotation of a sheet deleted while its scan resumed", async () => {
+      await insertAnnotation(9, "processing", 1);
+      runAudiveris.mockImplementation(async () => {
+        await restarted.deleteAnnotations(9);
+        throw new Error("Audiveris could not read this scan.");
+      });
+
+      await restarted.resumeScanJobs();
+      await restarted.idle();
+
+      const rows = await database
+        .pool()
+        .request()
+        .query(`SELECT COUNT(*) AS n FROM annotations WHERE sheet_id = 9`);
+      expect(rows.recordset[0].n).toBe(0);
+    });
+
+    it("leaves finished annotations alone", async () => {
+      await insertAnnotation(2, "ready", 1);
+      await insertAnnotation(3, "failed", 1);
+      expect(await restarted.resumeScanJobs()).toEqual([]);
+      expect(runAudiveris).not.toHaveBeenCalled();
     });
   });
 

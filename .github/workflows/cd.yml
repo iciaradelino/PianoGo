@@ -69,15 +69,20 @@ jobs:
             password_var=${service^^}_DB_PASSWORD
             database_url="Server=$PREFIX-sql.database.windows.net,1433;Database=$PREFIX-$service-db;User Id=${service}_user;Password=${!password_var};Encrypt=true;TrustServerCertificate=false"
             env_vars=(ALLOWED_ORIGIN="$UI_ORIGIN")
+            # Replica size, as in infra/setup-azure.sh. Processing runs
+            # Audiveris on scanned PDFs, which needs more (ADR-10).
+            cpu=0.5 memory=1.0Gi
             if [[ $service == processing ]]; then
               env_vars+=(LIBRARY_URL="$LIBRARY_URL" LIBRARY_TIMEOUT_S=10)
+              cpu=1.0 memory=2.0Gi
             fi
             az containerapp secret set --name "$app" --resource-group "$RESOURCE_GROUP" \
               --secrets database-url="$database_url" --output none
             az containerapp update --name "$app" --resource-group "$RESOURCE_GROUP" \
               --image "ghcr.io/$owner/pianogo-$service:$GITHUB_SHA" \
+              --cpu "$cpu" --memory "$memory" \
               --set-env-vars "${env_vars[@]}" --output none
-            echo "$app now runs pianogo-$service:$GITHUB_SHA"
+            echo "$app now runs pianogo-$service:$GITHUB_SHA on $cpu vCPU, $memory"
           done
 
       - uses: actions/setup-node@v4

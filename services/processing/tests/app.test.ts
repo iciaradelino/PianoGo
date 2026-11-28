@@ -10,6 +10,7 @@ const config: Config = {
   version: "abc123",
   libraryUrl: "http://library.invalid",
   libraryTimeoutMs: 1000,
+  maxScanPages: 10,
 };
 
 let server: Server;

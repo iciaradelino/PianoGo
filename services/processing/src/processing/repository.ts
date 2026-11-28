@@ -37,9 +37,30 @@ export type PdfNoteRecord = {
 
 export type GenerateResult =
   | { ok: true; annotation: AnnotationRecord }
-  | { ok: false; reason: "not-found" | "no-reader" | "library-unavailable" };
+  | { ok: false; reason: "not-found" | "no-reader" | "library-unavailable" }
+  | { ok: false; reason: "too-many-pages"; pages: number; maxPages: number };
+
+export type RepositoryOptions = {
+  /** Longest scan handed to Audiveris, in pages (MAX_SCAN_PAGES). */
+  maxScanPages?: number;
+  /** Wait between tries to fetch a resumed scan from a library that is starting. */
+  libraryRetryDelayMs?: number;
+};
 
 const STATUSES: AnnotationStatus[] = ["none", "processing", "ready", "failed"];
+
+// A scan is handed to Audiveris at most this many times: once when it is
+// asked for, then up to twice more when the replica stopped under it. A scan
+// that keeps bringing the container down then fails instead of looping.
+export const MAX_SCAN_ATTEMPTS = 3;
+
+// A resumed scan is fetched from the library, which may itself be starting
+// after a quiet period (ADR-8): about a minute of tries.
+const LIBRARY_TRIES = 5;
+
+type ScanJob = { progress: OmrProgress | null; done: Promise<void> };
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // MIDI number of A0, the lowest key on a piano.
 const LOWEST_PIANO_MIDI = 21;
@@ -69,10 +90,11 @@ function parseStoredStyle(style: string | null) {
 export function createAnnotationRepository(
   pool: sql.ConnectionPool,
   readSheetFile: ReadSheetFile,
+  { maxScanPages = 10, libraryRetryDelayMs = 15000 }: RepositoryOptions = {},
 ) {
   // Scans being read in the background, by sheet, with their progress. Only
   // one replica runs (ADR-8), so this process sees every running job.
-  const scanJobs = new Map<number, { progress: OmrProgress | null; done: Promise<void> }>();
+  const scanJobs = new Map<number, ScanJob>();
 
   function statusOf(sheetId: number, stored: string | null): AnnotationStatus {
     const status = STATUSES.find((candidate) => candidate === stored) ?? "none";
@@ -170,38 +192,84 @@ export function createAnnotationRepository(
   }
 
   /**
+   * Marks a scan failed. Only updates: if the sheet was deleted meanwhile,
+   * its annotation is gone and must not come back.
+   */
+  async function markScanFailed(sheetId: number) {
+    await pool
+      .request()
+      .input("sheetId", sql.Int, sheetId)
+      .query(`UPDATE annotations SET status = N'failed' WHERE sheet_id = @sheetId`);
+  }
+
+  /** Runs a scan's work in the background; on any error the scan fails. */
+  function runScanJob(sheetId: number, job: ScanJob, work: () => Promise<void>) {
+    job.done = work()
+      .catch(async (error: unknown) => {
+        console.error(`Could not read the scan of sheet ${sheetId}.`, error);
+        await markScanFailed(sheetId).catch(() => {});
+      })
+      .finally(() => {
+        scanJobs.delete(sheetId);
+      });
+  }
+
+  /** Has Audiveris read the scan, then stores its notes. */
+  async function readScan(
+    sheetId: number,
+    job: ScanJob,
+    pdf: Buffer,
+    pages: { width: number; height: number }[],
+  ) {
+    // Audiveris only names the page it is on in books of two or more pages
+    // ("[score#2]"; one page is just "[score]"), so a scan starts on page 1.
+    job.progress = { sheet: 1, sheets: pages.length };
+    const project = await recognise(pdf, pages.length, (progress) => {
+      job.progress = progress;
+    });
+    const notes = readOmrProject(project, pages);
+    if (notes.length === 0) throw new Error("No notes were recognised.");
+    await savePdfNotes(sheetId, notes);
+  }
+
+  /**
    * Reads a scan with Audiveris in the background, then stores its notes. The
    * annotation stays "processing" until then, and the viewer polls for it.
+   * Asking for a scan starts its attempts from 1 again.
    */
   async function startScanJob(
     sheetId: number,
     pdf: Buffer,
     pages: { width: number; height: number }[],
   ) {
-    const job = { progress: null as OmrProgress | null, done: Promise.resolve() };
+    // Registered before anything is awaited, so a second request for the
+    // same sheet sees it and doesn't start another.
+    const job: ScanJob = { progress: null, done: Promise.resolve() };
     scanJobs.set(sheetId, job);
     try {
-      await saveAnnotation(sheetId, "processing");
+      await inTransaction(async (request) => {
+        await upsertAnnotation(request, sheetId, "processing");
+        await request()
+          .input("sheetId", sql.Int, sheetId)
+          .query(`UPDATE annotations SET scan_attempts = 1 WHERE sheet_id = @sheetId`);
+      });
     } catch (error) {
       scanJobs.delete(sheetId);
       throw error;
     }
+    runScanJob(sheetId, job, () => readScan(sheetId, job, pdf, pages));
+  }
 
-    job.done = recognise(pdf, pages.length, (progress) => {
-      job.progress = progress;
-    })
-      .then(async (project) => {
-        const notes = readOmrProject(project, pages);
-        if (notes.length === 0) throw new Error("No notes were recognised.");
-        await savePdfNotes(sheetId, notes);
-      })
-      .catch(async (error: unknown) => {
-        console.error(`Could not read the scan of sheet ${sheetId}.`, error);
-        await saveAnnotation(sheetId, "failed").catch(() => {});
-      })
-      .finally(() => {
-        scanJobs.delete(sheetId);
-      });
+  /** Fetches a resumed scan, waiting for a library that is still starting. */
+  async function fetchScan(sheetId: number) {
+    for (let attempt = 1; ; attempt++) {
+      const fetched = await readSheetFile(sheetId);
+      if (fetched.ok) return fetched.file;
+      if (fetched.reason === "not-found" || attempt >= LIBRARY_TRIES) {
+        throw new Error(`The library could not give sheet ${sheetId} (${fetched.reason}).`);
+      }
+      await wait(libraryRetryDelayMs);
+    }
   }
 
   return {
@@ -235,6 +303,16 @@ export function createAnnotationRepository(
           } else {
             // No notation font was found, as with scans.
             if (!audiverisPath()) return { ok: false, reason: "no-reader" };
+            // Audiveris takes 20-40 s a page; a long book would hold the
+            // replica (and the free grant) for many minutes.
+            if (pages.length > maxScanPages) {
+              return {
+                ok: false,
+                reason: "too-many-pages",
+                pages: pages.length,
+                maxPages: maxScanPages,
+              };
+            }
             await startScanJob(sheetId, file.bytes, pages);
           }
         }
@@ -242,6 +320,48 @@ export function createAnnotationRepository(
 
       const annotation = (await getAnnotation(sheetId))!;
       return { ok: true, annotation };
+    },
+
+    /**
+     * Resumes, in the background, every scan that was still being read when
+     * the last replica stopped (scale to zero, a deploy, a crash). Call it
+     * once at startup, before listening: each scan is registered before this
+     * returns, so the viewer sees it still "processing", never a false
+     * "failed". A scan already tried MAX_SCAN_ATTEMPTS times fails instead.
+     * Returns the sheets being resumed.
+     */
+    async resumeScanJobs(): Promise<number[]> {
+      const stuck = await pool
+        .request()
+        .query<{ sheetId: number; attempts: number }>(
+          `SELECT sheet_id AS sheetId, scan_attempts AS attempts
+           FROM annotations WHERE status = N'processing' ORDER BY sheet_id`,
+        );
+      const resumed: number[] = [];
+      for (const { sheetId, attempts } of stuck.recordset) {
+        if (scanJobs.has(sheetId)) continue;
+        if (attempts >= MAX_SCAN_ATTEMPTS) {
+          console.error(`Gave up on the scan of sheet ${sheetId} after ${attempts} attempts.`);
+          await markScanFailed(sheetId);
+          continue;
+        }
+        const job: ScanJob = { progress: null, done: Promise.resolve() };
+        scanJobs.set(sheetId, job);
+        runScanJob(sheetId, job, async () => {
+          // Counted before Audiveris runs, since a crash is what this guards.
+          await pool
+            .request()
+            .input("sheetId", sql.Int, sheetId)
+            .query(
+              `UPDATE annotations SET scan_attempts = scan_attempts + 1 WHERE sheet_id = @sheetId`,
+            );
+          const pdf = (await fetchScan(sheetId)).bytes;
+          const { pages } = await extractPdfNotes(new Uint8Array(pdf));
+          await readScan(sheetId, job, pdf, pages);
+        });
+        resumed.push(sheetId);
+      }
+      return resumed;
     },
 
     async getPdfNotes(sheetId: number): Promise<PdfNoteRecord[]> {

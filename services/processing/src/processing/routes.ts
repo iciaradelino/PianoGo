@@ -34,6 +34,10 @@ export function annotationRoutes(annotations: AnnotationRepository) {
         error:
           "The library is not responding, so this sheet can't be annotated right now. Try again in a minute.",
       });
+    } else if (result.reason === "too-many-pages") {
+      res.status(422).json({
+        error: `This scan has ${result.pages} pages. Scans of up to ${result.maxPages} pages can be read; split it into shorter files and upload them separately.`,
+      });
     } else if (result.reason === "no-reader") {
       res.status(503).json({
         error:
