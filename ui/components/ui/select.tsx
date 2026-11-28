@@ -105,8 +105,12 @@ function SelectLabel({
 function SelectItem({
   className,
   children,
+  aside,
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Item>) {
+}: React.ComponentProps<typeof SelectPrimitive.Item> & {
+  /** Shown at the end of the row but not in the trigger, such as a count. */
+  aside?: React.ReactNode
+}) {
   return (
     <SelectPrimitive.Item
       data-slot="select-item"
@@ -122,6 +126,11 @@ function SelectItem({
         </SelectPrimitive.ItemIndicator>
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+      {aside !== undefined ? (
+        <span data-slot="select-item-aside" className="ml-auto pl-3 text-xs text-muted-foreground tabular-nums">
+          {aside}
+        </span>
+      ) : null}
     </SelectPrimitive.Item>
   )
 }
