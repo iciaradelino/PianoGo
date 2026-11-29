@@ -140,12 +140,12 @@ npm ci
 TEST_DATABASE_URL="Server=localhost,1433;Database=master;User Id=sa;Password=Local-only-sa-1;Encrypt=true;TrustServerCertificate=true" npm run test:coverage
 ```
 
-Same in `services/processing`. `npm run lint` and `npm run typecheck` work in each service and in `ui`. Coverage fails below 70% statements, branches, functions or lines. Latest result (2026-11-28, all database tests included):
+Same in `services/processing`. `npm run lint` and `npm run typecheck` work in each service and in `ui`. Coverage fails below 70% statements, branches, functions or lines. Latest result (2026-11-29, all database tests included):
 
 | Service | Tests | Statements | Branches | Functions | Lines |
 | --- | --- | --- | --- | --- | --- |
 | library | 79 | 99.06% | 91.27% | 96.96% | 100% |
-| processing | 134 | 98.13% | 91.06% | 97.22% | 99.1% |
+| processing | 142 | 98.17% | 91.31% | 97.24% | 99.12% |
 
 The cross-seam integration test runs against the real compose stack. It annotates a sheet across the seam, stops library, checks the 503 and that processing still serves its own data, then starts library again:
 

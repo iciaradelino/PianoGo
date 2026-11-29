@@ -1,6 +1,7 @@
 import {
   defaultAnnotationStyle,
   parseAnnotationStyle,
+  parseStyleChange,
 } from "../../src/processing/annotation-style";
 
 describe("parseAnnotationStyle", () => {
@@ -33,5 +34,31 @@ describe("parseAnnotationStyle", () => {
         extra: "ignored",
       }),
     ).toEqual({ ...defaultAnnotationStyle, naming: "letters" });
+  });
+});
+
+describe("parseStyleChange", () => {
+  it("keeps only the fields that were sent", () => {
+    expect(parseStyleChange({ naming: "letters", showOctave: false, extra: 1 })).toEqual({
+      ok: true,
+      change: { naming: "letters", showOctave: false },
+    });
+    expect(parseStyleChange({})).toEqual({ ok: true, change: {} });
+  });
+
+  it.each([null, undefined, "blue", 42, []])("rejects %p as a style", (value) => {
+    expect(parseStyleChange(value)).toEqual({ ok: false, error: "style must be an object." });
+  });
+
+  it("rejects a value outside a field's options", () => {
+    expect(parseStyleChange({ naming: "letters", size: "huge" })).toEqual({
+      ok: false,
+      error: "style.size must be one of: small, medium, large.",
+    });
+    expect(parseStyleChange({ color: "#ff0000" })).toMatchObject({ ok: false });
+    expect(parseStyleChange({ showOctave: "yes" })).toEqual({
+      ok: false,
+      error: "style.showOctave must be true or false.",
+    });
   });
 });

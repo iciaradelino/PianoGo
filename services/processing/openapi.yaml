@@ -132,7 +132,10 @@ paths:
       tags: [annotations]
       operationId: updateAnnotationStyle
       summary: Change how a sheet's note names are drawn
-      description: Unknown or missing style fields keep their current value.
+      description: |
+        Fields left out keep their saved value and unknown fields are ignored.
+        A field sent with a value outside its options is rejected with 400 and
+        nothing is saved.
       requestBody:
         required: true
         content:
@@ -149,7 +152,12 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Annotation" }
-        "400": { $ref: "#/components/responses/UnreadableBody" }
+        "400":
+          description: The body is not valid JSON, or the style is not an object or has a value outside its options.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "style.size must be one of: small, medium, large." }
         "404":
           description: The sheet has no annotation yet.
           content:

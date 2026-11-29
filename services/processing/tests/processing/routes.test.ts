@@ -115,6 +115,20 @@ describeWithDatabase("processing HTTP API", () => {
     });
   });
 
+  it("rejects an invalid style with 400 and keeps the saved one", async () => {
+    await send("POST", { sheetId: 1 });
+    await send("PATCH", { sheetId: 1, style: { color: "red" } });
+
+    for (const style of [{ color: "pink" }, { showOctave: "yes" }, "blue", null, []]) {
+      const response = await send("PATCH", { sheetId: 1, style });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: expect.stringMatching(/^style/) });
+    }
+
+    const read = await fetch(`${baseUrl}/annotations?sheetId=1`);
+    expect(await read.json()).toMatchObject({ style: { color: "red" } });
+  });
+
   it("answers 404 for unknown or invalid sheets", async () => {
     expect((await send("POST", { sheetId: 7 })).status).toBe(404);
     expect((await send("POST", {})).status).toBe(404);

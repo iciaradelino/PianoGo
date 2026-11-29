@@ -402,16 +402,17 @@ describeWithDatabase("annotation repository", () => {
   });
 
   describe("updateAnnotationStyle", () => {
-    it("saves a cleaned style", async () => {
+    it("merges the change onto the saved style", async () => {
       await annotations.generateAnnotations(1);
+      await annotations.updateAnnotationStyle(1, { color: "red" });
       const updated = await annotations.updateAnnotationStyle(1, {
         naming: "letters",
         showOctave: true,
-        color: "not a colour",
       });
 
       expect(updated?.style).toEqual({
         ...defaultAnnotationStyle,
+        color: "red",
         naming: "letters",
         showOctave: true,
       });
