@@ -1,6 +1,6 @@
 # PianoGo
 
-https://github.com/user-attachments/assets/fe9d6a74-cdce-4b74-8dbc-5597a366b40c
+https://github.com/user-attachments/assets/dedaa6e7-33d2-4b91-8bad-36b6e670986b
 
 PianoGo is a web app for beginner pianists. You upload sheet music (MusicXML or PDF), it labels every note (letter names or solfège), and you can practise measure by measure on an on-screen piano that shows which keys each hand plays.
 
