@@ -385,16 +385,27 @@ export function createAnnotationRepository(
     /** Saves how a sheet's annotations look. Returns null if it has none yet. */
     async updateAnnotationStyle(
       sheetId: number,
-      style: unknown,
+      change: Partial<AnnotationStyle>,
     ): Promise<AnnotationRecord | null> {
       if (!validSheetId(sheetId)) return null;
-      const result = await pool
-        .request()
-        .input("sheetId", sql.Int, sheetId)
-        .input("style", sql.NVarChar(sql.MAX), JSON.stringify(parseAnnotationStyle(style)))
-        .query(`UPDATE annotations SET style = @style WHERE sheet_id = @sheetId`);
-      if (result.rowsAffected[0] === 0) return null;
-      return getAnnotation(sheetId);
+      // Read and write in one transaction, with an update lock, so two changes
+      // to different fields at once both survive.
+      const updated = await inTransaction(async (request) => {
+        const current = await request()
+          .input("sheetId", sql.Int, sheetId)
+          .query<{ style: string | null }>(
+            `SELECT style FROM annotations WITH (UPDLOCK, HOLDLOCK) WHERE sheet_id = @sheetId`,
+          );
+        const row = current.recordset[0];
+        if (!row) return false;
+        const style = { ...parseStoredStyle(row.style), ...change };
+        await request()
+          .input("sheetId", sql.Int, sheetId)
+          .input("style", sql.NVarChar(sql.MAX), JSON.stringify(style))
+          .query(`UPDATE annotations SET style = @style WHERE sheet_id = @sheetId`);
+        return true;
+      });
+      return updated ? getAnnotation(sheetId) : null;
     },
 
     /** Removes a sheet's annotation and notes; called by the UI after a delete. */
