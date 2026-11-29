@@ -20,7 +20,7 @@ Consequences: The seam for a later split is the one function `readSheetFile(id)`
 
 ## 3. Processing tables reference `sheets` only through `annotations.sheet_id`, with one annotation per sheet
 Date: 2026-10-03
-Status: Decided
+Status: Superseded by [7]
 Context: When I added PDF annotation I needed to store where each notehead sits on the page (page, x, y, staff spacing) so labels can be drawn over the original file, plus the user's label style. I had to decide how this data relates to the library's `sheets` table without mixing the two domains' data.
 Decision: The library's `sheets` table holds no note data and the processing tables (`annotations`, `pdf_notes`) hold no title, composer or file information, so the only link is `annotations.sheet_id`, which is `UNIQUE` (a sheet has zero or one annotation). `pdf_notes` stores each PDF note's page position, pitch, measure and piano key per annotation, and the label style is a JSON `TEXT` column on `annotations`.
 Alternatives considered: Putting `sheet_id` directly on every `pdf_notes` row was rejected because re-annotating would mean deleting and re-inserting notes keyed by a library id, and it would add more foreign keys into the library's table. A separate `annotation_styles` table with one column per option was rejected because style options are still changing (color, size, uppercase, octaves), and adding a column each time means a migration each time.
@@ -28,7 +28,7 @@ Consequences: Splitting processing out later only needs one foreign key (`sheet_
 
 ## 4. Unit tests on `lib/` domain logic only, with Jest, aiming for at least 70% coverage
 Date: 2026-10-04
-Status: Decided
+Status: Superseded by [9]
 Context: Coverage must be at least 70% on core business logic, and most of the code that can break in subtle ways is pure logic: input validation, pitch maths, PDF/OMR note parsing and annotation style parsing. Route handlers and React components are mostly glue.
 Decision: Write Jest tests under `tests/library/` and `tests/processing/` that call `lib/` functions directly, with coverage measured only over `lib/db.ts`, `lib/library` and `lib/processing` and a 70% threshold that fails `npm test -- --coverage`. Repository tests use a real SQLite file in a temporary `DATA_DIR` per test file and fake only outside programs (pdf.js via `jest.mock`, Audiveris via a fake `spawn`), prioritizing `model.ts` validation, pitch maths in `find-notes.ts` and `read-omr.ts`, `parseAnnotationStyle`, and the repository create/update/delete and annotation status paths (`none`, `processing`, `ready`, `failed`).
 Alternatives considered: Browser end-to-end tests (Playwright) of upload, annotate and play were rejected for now because they are slow, need a running server, and test Next.js wiring more than my own logic. Mocking `better-sqlite3` was rejected because a real temporary SQLite file is fast and catches real SQL mistakes. Running the real Audiveris in tests was rejected because it takes 10-40 s a page and would have to be installed wherever tests run.
