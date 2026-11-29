@@ -1,4 +1,4 @@
-import { identifyGlyphs, type ClefLetter } from "./music-glyphs";
+import { identifyGlyphs, type ClefLetter, type MusicSymbol } from "./music-glyphs";
 import type { Curve, PageContent, PlacedGlyph, Segment } from "./read-page";
 
 /**
@@ -81,8 +81,17 @@ const ACCIDENTAL_REACH = 5;
 // Key signature symbols are packed closer together than this.
 const KEY_SIGNATURE_GAP = 2.5;
 const KEY_SIGNATURE_REACH = 3;
+// A note's own accidental is drawn at most this far (in staff spaces) before it.
+const NOTE_ACCIDENTAL_GAP = 1;
 // Barline ends may overshoot the outer staff lines by their own thickness.
 const BARLINE_END_TOLERANCE = 0.3;
+// An ottava line starts, and its dashes follow each other, within this many
+// staff spaces.
+const OTTAVA_LINE_REACH = 2;
+// Height of the middle of an ottava number above its baseline, in ems.
+const OTTAVA_MIDDLE = 0.35;
+// Pieces of one vertical line sit at the same x, give or take this.
+const STRAIGHT_X_TOLERANCE = 0.2;
 // How far beside a notehead a stem can be attached.
 const STEM_REACH = 0.3;
 // How far, in staff spaces, a tie's tip can sit from the notehead it joins.
@@ -219,6 +228,30 @@ function endsAtNotehead(segment: Segment, heads: PlacedGlyph[], space: number) {
  * A barline runs from the top line of a staff to the bottom line of the same
  * or a lower staff. Stems can do that too, but they end at a notehead.
  */
+/**
+ * Joins vertical lines drawn end to end at the same x into one. Some programs
+ * (LilyPond) draw a barline through a piano system in pieces: one through
+ * the top staff and the gap, another through the bottom staff.
+ */
+function joinVertical(vertical: Segment[], gap: number) {
+  const sorted = [...vertical].sort((a, b) => a.at - b.at || a.start - b.start);
+  const joined: Segment[] = [];
+  for (const segment of sorted) {
+    const last = joined.at(-1);
+    if (
+      last &&
+      Math.abs(segment.at - last.at) <= STRAIGHT_X_TOLERANCE &&
+      Math.abs(segment.thickness - last.thickness) <= STRAIGHT_X_TOLERANCE &&
+      segment.start <= last.end + gap
+    ) {
+      last.end = Math.max(last.end, segment.end);
+    } else {
+      joined.push({ ...segment });
+    }
+  }
+  return joined;
+}
+
 function findBarlines(
   staves: Staff[],
   vertical: Segment[],
@@ -232,7 +265,7 @@ function findBarlines(
   const tops = staves.map((staff) => staff.top);
   const bottoms = staves.map((staff) => staff.bottom);
 
-  for (const segment of vertical) {
+  for (const segment of joinVertical(vertical, tolerance)) {
     if (!near(segment.start, tops) || !near(segment.end, bottoms)) continue;
     if (endsAtNotehead(segment, heads, space)) continue;
     barlines.push(segment);
@@ -318,7 +351,7 @@ const EVENT_ORDER: Record<Event["kind"], number> = {
 /** Gives each accidental beside a notehead to that notehead. */
 function attachAccidentals(items: StaffItem[], space: number) {
   const heads = items.filter((item): item is HeadItem => item.kind === "notehead");
-  const loose: AccidentalItem[] = [];
+  const attached = new Map<AccidentalItem, HeadItem>();
   for (const item of items) {
     if (item.kind !== "accidental") continue;
     const head = heads
@@ -329,23 +362,28 @@ function attachAccidentals(items: StaffItem[], space: number) {
           candidate.glyph.x - item.glyph.x <= ACCIDENTAL_REACH * space,
       )
       .sort((a, b) => a.glyph.x - b.glyph.x)[0];
-    if (head && head.alter === null) head.alter = item.alter;
-    else if (!head) loose.push(item);
+    if (!head) continue;
+    if (head.alter === null) head.alter = item.alter;
+    attached.set(item, head);
   }
-  return loose;
+  return attached;
 }
 
 /**
- * Key signatures are runs of accidentals that belong to no notehead and come
- * straight after a clef, a barline or the start of the staff.
+ * Key signatures are runs of accidentals that come straight after a clef, a
+ * barline or the start of the staff, at least one of which belongs to no
+ * notehead. The last flat of a key can sit within reach of the first note of
+ * its pitch; unless it is right against that note, it is the key's, not the
+ * note's.
  */
 function keySignatures(
-  loose: AccidentalItem[],
+  accidentals: AccidentalItem[],
+  attached: Map<AccidentalItem, HeadItem>,
   staff: Staff,
   clefs: ClefItem[],
 ): Event[] {
   const runs: AccidentalItem[][] = [];
-  for (const item of loose.sort((a, b) => a.glyph.x - b.glyph.x)) {
+  for (const item of [...accidentals].sort((a, b) => a.glyph.x - b.glyph.x)) {
     const run = runs.at(-1);
     const last = run?.at(-1);
     if (
@@ -365,6 +403,12 @@ function keySignatures(
     ...staff.barlines,
     ...clefs.map((clef) => clef.glyph.x + clef.glyph.width),
   ];
+  const ownsItsNote = (item: AccidentalItem) => {
+    const head = attached.get(item);
+    if (!head) return false;
+    const gap = head.glyph.x - (item.glyph.x + item.glyph.width);
+    return gap <= NOTE_ACCIDENTAL_GAP * staff.space;
+  };
   return runs
     .filter((run) => {
       const start = run[0].glyph.x;
@@ -374,9 +418,16 @@ function keySignatures(
           start >= anchor - staff.space &&
           start - anchor <= KEY_SIGNATURE_REACH * staff.space,
       );
-      return inStaff && anchored;
+      return inStaff && anchored && run.some((item) => !attached.has(item));
     })
-    .map((run) => ({ x: run[0].glyph.x, kind: "key", accidentals: run }));
+    .map((run) => {
+      const key = run.filter((item) => !ownsItsNote(item));
+      for (const item of key) {
+        const head = attached.get(item);
+        if (head?.alter === item.alter) head.alter = null;
+      }
+      return { x: run[0].glyph.x, kind: "key", accidentals: key };
+    });
 }
 
 function readStaff(
@@ -384,7 +435,10 @@ function readStaff(
   items: StaffItem[],
   context: { clef: Clef | undefined; key: Key | undefined; measure: number },
 ) {
-  const loose = attachAccidentals(items, staff.space);
+  const attached = attachAccidentals(items, staff.space);
+  const accidentals = items.filter(
+    (item): item is AccidentalItem => item.kind === "accidental",
+  );
   const clefItems = items.filter((item): item is ClefItem => item.kind === "clef");
   const events: Event[] = [
     ...clefItems.map((item) => ({
@@ -392,7 +446,7 @@ function readStaff(
       kind: "clef" as const,
       clef: { letter: item.letter, octaveShift: item.octaveShift, step: item.step },
     })),
-    ...keySignatures(loose, staff, clefItems),
+    ...keySignatures(accidentals, attached, staff, clefItems),
     // A barline at the very start of the staff begins no new bar.
     ...staff.barlines
       .filter((x) => x - staff.left > staff.space)
@@ -443,6 +497,50 @@ function readStaff(
     }
   }
   return { notes, clef, key };
+}
+
+/** Notes of `staff` from `from` to `to` sound `octaves` octaves from where written. */
+type Ottava = { staff: Staff; from: number; to: number; octaves: number };
+
+/**
+ * How far an ottava mark reaches: to the end of the dashed line drawn after
+ * it, which may be one dashed stroke or many short dashes, or with no line,
+ * just the notes under the mark. A bare "8" means higher above the staff and
+ * lower below it.
+ */
+function ottavaSpan(
+  symbol: Extract<MusicSymbol, { kind: "ottava" }>,
+  glyph: PlacedGlyph,
+  staff: Staff,
+  horizontal: Segment[],
+): Ottava {
+  const { space } = staff;
+  const direction = symbol.direction ?? (glyph.y < staff.top ? 1 : -1);
+  const right = glyph.x + glyph.width;
+  // The line runs level with the middle of the number, above its baseline.
+  const middle = glyph.y - glyph.size * OTTAVA_MIDDLE;
+  const dashes = horizontal
+    .filter(
+      (segment) => segment.end > right && Math.abs(segment.at - middle) <= space,
+    )
+    .sort((a, b) => a.start - b.start);
+
+  let to = right + space;
+  let line: number | null = null;
+  for (const dash of dashes) {
+    if (line === null) {
+      // The line starts right after the mark.
+      if (dash.start < glyph.x || dash.start > right + OTTAVA_LINE_REACH * space) continue;
+      line = dash.at;
+    } else if (
+      Math.abs(dash.at - line) > STRAIGHT_X_TOLERANCE ||
+      dash.start > to + OTTAVA_LINE_REACH * space
+    ) {
+      continue;
+    }
+    to = Math.max(to, dash.end);
+  }
+  return { staff, from: glyph.x - space, to, octaves: direction * symbol.octaves };
 }
 
 /** The curves drawn over a system, including room for ledger-line notes. */
@@ -550,11 +648,16 @@ export function findNotes(content: PageContent, context: ScoreContext) {
   const systems = findSystems(staves, barlines);
 
   const itemsByStaff = new Map<Staff, StaffItem[]>();
+  const ottavas: Ottava[] = [];
   content.glyphs.forEach((glyph, index) => {
     const symbol = symbols[index];
     if (!symbol) return;
     const staff = staffFor(glyph, staves);
     if (!staff) return;
+    if (symbol.kind === "ottava") {
+      ottavas.push(ottavaSpan(symbol, glyph, staff, content.horizontal));
+      return;
+    }
     const step = stepOn(staff, glyph.y);
     const item: StaffItem =
       symbol.kind === "notehead"
@@ -575,6 +678,7 @@ export function findNotes(content: PageContent, context: ScoreContext) {
   for (const system of systems) {
     let bars = 0;
     const systemNotes: StaffNote[] = [];
+    const byStaff = new Map<Staff, PdfNote[]>();
     system.forEach((staff, index) => {
       const result = readStaff(staff, itemsByStaff.get(staff) ?? [], {
         clef: clefs[index],
@@ -582,6 +686,7 @@ export function findNotes(content: PageContent, context: ScoreContext) {
         measure,
       });
       notes.push(...result.notes);
+      byStaff.set(staff, result.notes);
       systemNotes.push(...result.notes.map((note) => ({ note, staff: index })));
       clefs[index] = result.clef;
       keys[index] = result.key;
@@ -590,7 +695,13 @@ export function findNotes(content: PageContent, context: ScoreContext) {
       }
     });
     measure += bars;
+    // Ties join written pitches, so octave marks are applied after them.
     openTies = markTies(systemNotes, curvesOver(system, content.curves), openTies);
+    for (const ottava of ottavas) {
+      for (const note of byStaff.get(ottava.staff) ?? []) {
+        if (note.x >= ottava.from && note.x <= ottava.to) note.octave += ottava.octaves;
+      }
+    }
   }
 
   return { notes, context: { clefs, keys, measure, openTies }, staves };

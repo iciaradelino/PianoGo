@@ -181,6 +181,90 @@ describe("findNotes", () => {
     expect(joined.staves[0].right).toBe(500);
   });
 
+  it("joins a barline drawn in pieces through both staves of a system", () => {
+    const content = page({
+      horizontal: [...staffLines(100), ...staffLines(160)],
+      vertical: [
+        // Top staff and the gap, then the bottom staff (as LilyPond draws it).
+        { start: 100, end: 160, at: 200, thickness: 1 },
+        { start: 160, end: 184, at: 200, thickness: 1 },
+      ],
+      glyphs: [
+        glyph(G_CLEF, 15, on(TREBLE_BOTTOM, 2), 10),
+        glyph(NOTEHEAD, 60, on(TREBLE_BOTTOM, 0)),
+        glyph(NOTEHEAD, 220, on(TREBLE_BOTTOM, 0)),
+        glyph(F_CLEF, 15, on(BASS_BOTTOM, 6), 10),
+        glyph(NOTEHEAD, 60, on(BASS_BOTTOM, 0)),
+        glyph(NOTEHEAD, 220, on(BASS_BOTTOM, 0)),
+      ],
+    });
+    const { notes, context } = findNotes(content, emptyContext());
+    expect(notes.map((note) => note.measure)).toEqual([1, 2, 1, 2]);
+    // One system, so the bar count moves on once for both staves.
+    expect(context.measure).toBe(2);
+  });
+
+  it("keeps a key signature's last flat when the first note shares its pitch", () => {
+    const content = page({
+      horizontal: staffLines(100),
+      glyphs: [
+        glyph(G_CLEF, 15, on(TREBLE_BOTTOM, 2), 10),
+        glyph(FLAT, 30, on(TREBLE_BOTTOM, 4)), // B flat
+        glyph(FLAT, 36, on(TREBLE_BOTTOM, 7)), // E flat, two spaces before…
+        glyph(NOTEHEAD, 56, on(TREBLE_BOTTOM, 7)), // …this E5
+        glyph(NOTEHEAD, 80, on(TREBLE_BOTTOM, 4)), // B flat 4
+        glyph(NOTEHEAD, 100, on(TREBLE_BOTTOM, 0)), // E flat 4
+      ],
+    });
+    expect(names(findNotes(content, emptyContext()).notes)).toEqual([
+      "Eb5@1",
+      "Bb4@1",
+      "Eb4@1",
+    ]);
+  });
+
+  describe("ottava marks", () => {
+    const OTTAVA = 0xe510;
+    const mark = (x: number, y: number) => ({ ...glyph(OTTAVA, x, y), size: 12 });
+
+    it("raises the notes under an 8 above the staff, to the end of its dashes", () => {
+      const content = page({
+        horizontal: [
+          ...staffLines(100),
+          // The dashed line, level with the middle of the 8.
+          { start: 60, end: 70, at: 91, thickness: 0.5 },
+          { start: 74, end: 84, at: 91, thickness: 0.5 },
+          { start: 88, end: 98, at: 91, thickness: 0.5 },
+        ],
+        glyphs: [
+          glyph(G_CLEF, 15, on(TREBLE_BOTTOM, 2), 10),
+          mark(50, 95),
+          glyph(NOTEHEAD, 60, on(TREBLE_BOTTOM, 0)),
+          glyph(NOTEHEAD, 90, on(TREBLE_BOTTOM, 0)),
+          glyph(NOTEHEAD, 130, on(TREBLE_BOTTOM, 0)), // after the line
+        ],
+      });
+      expect(names(findNotes(content, emptyContext()).notes)).toEqual([
+        "E5@1",
+        "E5@1",
+        "E4@1",
+      ]);
+    });
+
+    it("lowers the note under an 8 below the staff when it has no line", () => {
+      const content = page({
+        horizontal: staffLines(100),
+        glyphs: [
+          glyph(G_CLEF, 15, on(TREBLE_BOTTOM, 2), 10),
+          mark(60, 140),
+          glyph(NOTEHEAD, 60, on(TREBLE_BOTTOM, 0)),
+          glyph(NOTEHEAD, 100, on(TREBLE_BOTTOM, 0)),
+        ],
+      });
+      expect(names(findNotes(content, emptyContext()).notes)).toEqual(["E3@1", "E4@1"]);
+    });
+  });
+
   describe("ties", () => {
     const tip = (x: number, step: number, bottom = TREBLE_BOTTOM): [number, number] => [
       x,
