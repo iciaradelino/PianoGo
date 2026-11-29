@@ -76,3 +76,43 @@ export function parseAnnotationStyle(value: unknown): AnnotationStyle {
         : fallback.showOctave,
   };
 }
+
+export type StyleChange =
+  | { ok: true; change: Partial<AnnotationStyle> }
+  | { ok: false; error: string };
+
+const styleOptions: Record<Exclude<keyof AnnotationStyle, "showOctave">, readonly string[]> = {
+  naming: namingSystems,
+  size: labelSizes,
+  color: labelColors,
+  letterCase: letterCases,
+  position: labelPositions,
+};
+
+/**
+ * Checks a style change sent by a client. Fields that are left out keep their
+ * saved value; a field that is present with a value outside its options is an
+ * error, so a bad request never overwrites the saved style. Unknown fields are
+ * ignored.
+ */
+export function parseStyleChange(value: unknown): StyleChange {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { ok: false, error: "style must be an object." };
+  }
+  const record = value as Record<string, unknown>;
+  const change: Partial<Record<keyof AnnotationStyle, unknown>> = {};
+  for (const [field, options] of Object.entries(styleOptions)) {
+    if (record[field] === undefined) continue;
+    if (!options.includes(record[field] as string)) {
+      return { ok: false, error: `style.${field} must be one of: ${options.join(", ")}.` };
+    }
+    change[field as keyof AnnotationStyle] = record[field];
+  }
+  if (record.showOctave !== undefined) {
+    if (typeof record.showOctave !== "boolean") {
+      return { ok: false, error: "style.showOctave must be true or false." };
+    }
+    change.showOctave = record.showOctave;
+  }
+  return { ok: true, change: change as Partial<AnnotationStyle> };
+}

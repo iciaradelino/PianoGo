@@ -1,6 +1,6 @@
 # PianoGo
 
-https://github.com/user-attachments/assets/fe9d6a74-cdce-4b74-8dbc-5597a366b40c
+https://github.com/user-attachments/assets/dedaa6e7-33d2-4b91-8bad-36b6e670986b
 
 PianoGo is a web app for beginner pianists. You upload sheet music (MusicXML or PDF), it labels every note (letter names or solfège), and you can practise measure by measure on an on-screen piano that shows which keys each hand plays.
 
@@ -22,7 +22,7 @@ The services scale to zero and their databases pause when nobody uses them, so t
 - parse MusicXML and label notes in the rendered score
 - read notes from digital (vector) PDFs and draw labels over the original page
 - customise labels: solfège or letter names, size, colour, case, position, octave numbers
-- scanned PDFs can be viewed but not annotated in the deployed system (ADR-10)
+- read scanned PDFs, photos of printed music and PDFs in unknown notation fonts with [Audiveris](https://audiveris.github.io) (optical music recognition, about half a minute a page, up to 10 pages), with page-by-page progress; a scan interrupted by a restart carries on when the service starts again (ADR-10)
 
 **Piano**
 
@@ -70,7 +70,7 @@ infra/setup-azure.sh
 
 ## Running locally
 
-Needs [Docker Desktop](https://www.docker.com/products/docker-desktop/) (on Apple silicon, turn on "Use Rosetta for x86_64/amd64 emulation", since SQL Server's image is amd64 only). Nothing else.
+Needs [Docker Desktop](https://www.docker.com/products/docker-desktop/) (on Apple silicon, turn on "Use Rosetta for x86_64/amd64 emulation", since SQL Server's image and Audiveris in processing's image are amd64 only). Nothing else.
 
 ```bash
 docker compose up --build
@@ -122,7 +122,8 @@ For processing, use `pianogo_processing`, `processing_user` and `Local-only-proc
 | `GIT_SHA` | both | `dev` | commit reported by `/health`, set when the image is built |
 | `LIBRARY_URL` | processing | `http://library:8001` | where library is |
 | `LIBRARY_TIMEOUT_S` | processing | `10` | timeout of the call to library |
-| `AUDIVERIS_PATH` | processing | standard install path | Audiveris launcher, only for scanned PDFs (not in the image, ADR-10) |
+| `MAX_SCAN_PAGES` | processing | `10` | longest scan handed to Audiveris; longer ones answer `422` |
+| `AUDIVERIS_PATH` | processing | `/opt/audiveris/bin/Audiveris` | Audiveris launcher, for scanned PDFs; installed in the image (ADR-10) |
 
 On startup each service connects to its database (retrying for up to about 100 s, for a paused Azure database), applies any migration in `migrations/` that `schema_migrations` does not list yet, and only then listens. `GET /health` returns `200 {"status":"ok","db":"ok","version":"<sha>"}` when it can write and read its own database, `503` otherwise. Every request is logged to stdout with method, path, status and duration.
 
@@ -139,12 +140,12 @@ npm ci
 TEST_DATABASE_URL="Server=localhost,1433;Database=master;User Id=sa;Password=Local-only-sa-1;Encrypt=true;TrustServerCertificate=true" npm run test:coverage
 ```
 
-Same in `services/processing`. `npm run lint` and `npm run typecheck` work in each service and in `ui`. Coverage fails below 70% statements, branches, functions or lines. Latest result (2026-11-28, all database tests included):
+Same in `services/processing`. `npm run lint` and `npm run typecheck` work in each service and in `ui`. Coverage fails below 70% statements, branches, functions or lines. Latest result (2026-11-29, all database tests included):
 
 | Service | Tests | Statements | Branches | Functions | Lines |
 | --- | --- | --- | --- | --- | --- |
-| library | 79 | 99.06% | 91.27% | 96.96% | 100% |
-| processing | 120 | 98.13% | 90.84% | 97.08% | 99.06% |
+| library | 81 | 99.1% | 92.02% | 97.01% | 100% |
+| processing | 155 | 98.5% | 91.92% | 98% | 99.24% |
 
 The cross-seam integration test runs against the real compose stack. It annotates a sheet across the seam, stops library, checks the 503 and that processing still serves its own data, then starts library again:
 
@@ -155,6 +156,15 @@ docker compose up -d --build library processing
 node --test "tests/integration/*.test.mjs"
 ```
 
+The Audiveris smoke test runs the real Audiveris inside the processing image on a scanned page whose notes are known (`services/processing/tests/smoke/`), as CI does before pushing the image:
+
+```bash
+docker build --platform linux/amd64 -t pianogo-processing:smoke services/processing
+```
+```bash
+docker run --rm -v "$PWD/services/processing/tests/smoke:/smoke:ro" --entrypoint node pianogo-processing:smoke /smoke/audiveris.smoke.mjs
+```
+
 What is and is not tested, and why, is in ADR-9.
 
 ## Deployment
@@ -163,8 +173,8 @@ Everything runs in the resource group `rg-iadelino-ieu2024` (`francecentral`) of
 
 **How it works.** Changes reach `main` only through pull requests.
 
-1. **CI** (`.github/workflows/ci.yml`) runs on every push and pull request. For each service it runs lint, typecheck and the tests with coverage against a throwaway SQL Server container. It also builds the UI, validates `system.yaml` and both OpenAPI documents, runs the cross-seam test on the compose stack, and builds both images. CI never connects to Azure.
-2. **CD** (`.github/workflows/cd.yml`) runs on every push to `main`. It runs the same CI, then pushes both images to GHCR tagged with the commit SHA. It signs in to Azure with OIDC as the managed identity `iadelino-ieu2024-github` (no Azure password in GitHub), sets each Container App's `database-url` secret from the GitHub secrets, and points each app at its new image. It builds the UI, writes `config.js` with the services' Azure URLs, and uploads it to the static website. Finally it waits until both `/health` endpoints return `200` with the new SHA, and fails the run if that takes more than 5 minutes.
+1. **CI** (`.github/workflows/ci.yml`) runs on every push and pull request. For each service it runs lint, typecheck and the tests with coverage against a throwaway SQL Server container. It also builds the UI, validates `system.yaml` and both OpenAPI documents, runs the cross-seam test on the compose stack, and builds both images, checking processing's with the real Audiveris on a known scan before it can be pushed. CI never connects to Azure.
+2. **CD** (`.github/workflows/cd.yml`) runs on every push to `main`. It runs the same CI, then pushes both images to GHCR tagged with the commit SHA. It signs in to Azure with OIDC as the managed identity `iadelino-ieu2024-github` (no Azure password in GitHub), sets each Container App's `database-url` secret from the GitHub secrets, and points each app at its new image and size (processing 1 vCPU and 2 GiB, library 0.5 vCPU and 1 GiB). It builds the UI, writes `config.js` with the services' Azure URLs, and uploads it to the static website. Finally it waits until both `/health` endpoints return `200` with the new SHA, and fails the run if that takes more than 5 minutes.
 3. The new revision of each service applies any new migration when it starts (ADR-7).
 
 **Initial setup (done once).** [`infra/setup-azure.sh`](infra/setup-azure.sh) creates everything and can be run again safely. To reproduce it:
@@ -188,7 +198,7 @@ Everything runs in the resource group `rg-iadelino-ieu2024` (`francecentral`) of
    - creates the SQL server and two serverless databases on the free offer;
    - opens the firewall to Azure services, plus your IP while it runs;
    - creates one database user per service, with rights only in its own database;
-   - creates the Container Apps environment and both Container Apps (0–1 replicas, 0.5 vCPU, 1 GiB, with a placeholder image and the connection string as a secret);
+   - creates the Container Apps environment and both Container Apps (0–1 replicas; library 0.5 vCPU and 1 GiB, processing 1 vCPU and 2 GiB for Audiveris; with a placeholder image and the connection string as a secret);
    - creates the managed identity with Contributor on the resource group and a federated credential for `main`;
    - sets the GitHub secrets (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `LIBRARY_DB_PASSWORD`, `PROCESSING_DB_PASSWORD`) and variables (`PREFIX`, `RESOURCE_GROUP`, `UI_STORAGE`);
    - gives the professors Reader access.

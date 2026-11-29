@@ -34,7 +34,15 @@ function on(bottom: number, step: number) {
 }
 
 function page(parts: Partial<PageContent>): PageContent {
-  return { width: 600, height: 800, glyphs: [], horizontal: [], vertical: [], ...parts };
+  return {
+    width: 600,
+    height: 800,
+    glyphs: [],
+    horizontal: [],
+    vertical: [],
+    curves: [],
+    ...parts,
+  };
 }
 
 function names(notes: { step: string; alter: number; octave: number; measure: number }[]) {
@@ -153,6 +161,69 @@ describe("findNotes", () => {
     expect(names(findNotes(content, emptyContext()).notes)).toEqual(["B4@1", "Bb4@2"]);
   });
 
+  it("counts a repeat barline's two strokes as one bar", () => {
+    const content = page({
+      horizontal: staffLines(100),
+      vertical: [
+        // Thin and thick stroke of a repeat sign, 1.2 staff spaces apart.
+        { start: 100, end: 124, at: 200, thickness: 0.5 },
+        { start: 100, end: 124, at: 207.2, thickness: 2 },
+        { start: 100, end: 124, at: 400, thickness: 0.5 },
+      ],
+      glyphs: [
+        glyph(G_CLEF, 15, on(TREBLE_BOTTOM, 2), 10),
+        glyph(NOTEHEAD, 60, on(TREBLE_BOTTOM, 4)),
+        glyph(NOTEHEAD, 260, on(TREBLE_BOTTOM, 4)),
+        glyph(NOTEHEAD, 450, on(TREBLE_BOTTOM, 4)),
+      ],
+    });
+    const result = findNotes(content, emptyContext());
+    expect(names(result.notes)).toEqual(["B4@1", "B4@2", "B4@3"]);
+    expect(result.context.measure).toBe(3);
+  });
+
+  it("joins a barline drawn in one piece per staff, as MuseScore does", () => {
+    // Each barline: staff 1 down to staff 2's top line, then through staff 2.
+    const pieces = (at: number): Segment[] => [
+      { start: 100, end: 160, at, thickness: 1 },
+      { start: 160, end: 184, at, thickness: 1 },
+    ];
+    const content = page({
+      horizontal: [...staffLines(100), ...staffLines(160)],
+      vertical: [...pieces(10), ...pieces(200), ...pieces(490)],
+      glyphs: [
+        glyph(G_CLEF, 15, on(TREBLE_BOTTOM, 2), 10),
+        glyph(NOTEHEAD, 60, on(TREBLE_BOTTOM, 4)),
+        glyph(NOTEHEAD, 260, on(TREBLE_BOTTOM, 4)),
+        glyph(F_CLEF, 15, on(BASS_BOTTOM, 6), 10),
+        glyph(NOTEHEAD, 60, on(BASS_BOTTOM, 6)),
+        glyph(NOTEHEAD, 260, on(BASS_BOTTOM, 6)),
+      ],
+    });
+    const result = findNotes(content, emptyContext());
+    expect(names(result.notes)).toEqual(["B4@1", "B4@2", "F3@1", "F3@2"]);
+    expect(result.context.measure).toBe(3);
+  });
+
+  it("keeps a barline that touches a stem at the same x", () => {
+    const content = page({
+      horizontal: staffLines(100),
+      vertical: [
+        { start: 100, end: 124, at: 200, thickness: 1 },
+        // A stem going down from the bottom line to a notehead below the staff.
+        { start: 124, end: 136, at: 200, thickness: 0.8 },
+      ],
+      glyphs: [
+        glyph(G_CLEF, 15, on(TREBLE_BOTTOM, 2), 10),
+        glyph(NOTEHEAD, 60, on(TREBLE_BOTTOM, 4)),
+        glyph(NOTEHEAD, 196, 136),
+        glyph(NOTEHEAD, 260, on(TREBLE_BOTTOM, 4)),
+      ],
+    });
+    const result = findNotes(content, emptyContext());
+    expect(result.notes.at(-1)?.measure).toBe(2);
+  });
+
   it("finds nothing on a page without staves, such as a scan", () => {
     const empty = findNotes(
       page({ glyphs: [glyph(NOTEHEAD, 60, 100)], horizontal: staffLines(100).slice(0, 3) }),
@@ -171,5 +242,156 @@ describe("findNotes", () => {
     expect(joined.staves).toHaveLength(1);
     expect(joined.staves[0].left).toBe(10);
     expect(joined.staves[0].right).toBe(500);
+  });
+
+  it("joins a barline drawn in pieces through both staves of a system", () => {
+    const content = page({
+      horizontal: [...staffLines(100), ...staffLines(160)],
+      vertical: [
+        // Top staff and the gap, then the bottom staff (as LilyPond draws it).
+        { start: 100, end: 160, at: 200, thickness: 1 },
+        { start: 160, end: 184, at: 200, thickness: 1 },
+      ],
+      glyphs: [
+        glyph(G_CLEF, 15, on(TREBLE_BOTTOM, 2), 10),
+        glyph(NOTEHEAD, 60, on(TREBLE_BOTTOM, 0)),
+        glyph(NOTEHEAD, 220, on(TREBLE_BOTTOM, 0)),
+        glyph(F_CLEF, 15, on(BASS_BOTTOM, 6), 10),
+        glyph(NOTEHEAD, 60, on(BASS_BOTTOM, 0)),
+        glyph(NOTEHEAD, 220, on(BASS_BOTTOM, 0)),
+      ],
+    });
+    const { notes, context } = findNotes(content, emptyContext());
+    expect(notes.map((note) => note.measure)).toEqual([1, 2, 1, 2]);
+    // One system, so the bar count moves on once for both staves.
+    expect(context.measure).toBe(2);
+  });
+
+  it("keeps a key signature's last flat when the first note shares its pitch", () => {
+    const content = page({
+      horizontal: staffLines(100),
+      glyphs: [
+        glyph(G_CLEF, 15, on(TREBLE_BOTTOM, 2), 10),
+        glyph(FLAT, 30, on(TREBLE_BOTTOM, 4)), // B flat
+        glyph(FLAT, 36, on(TREBLE_BOTTOM, 7)), // E flat, two spaces before…
+        glyph(NOTEHEAD, 56, on(TREBLE_BOTTOM, 7)), // …this E5
+        glyph(NOTEHEAD, 80, on(TREBLE_BOTTOM, 4)), // B flat 4
+        glyph(NOTEHEAD, 100, on(TREBLE_BOTTOM, 0)), // E flat 4
+      ],
+    });
+    expect(names(findNotes(content, emptyContext()).notes)).toEqual([
+      "Eb5@1",
+      "Bb4@1",
+      "Eb4@1",
+    ]);
+  });
+
+  describe("ottava marks", () => {
+    const OTTAVA = 0xe510;
+    const mark = (x: number, y: number) => ({ ...glyph(OTTAVA, x, y), size: 12 });
+
+    it("raises the notes under an 8 above the staff, to the end of its dashes", () => {
+      const content = page({
+        horizontal: [
+          ...staffLines(100),
+          // The dashed line, level with the middle of the 8.
+          { start: 60, end: 70, at: 91, thickness: 0.5 },
+          { start: 74, end: 84, at: 91, thickness: 0.5 },
+          { start: 88, end: 98, at: 91, thickness: 0.5 },
+        ],
+        glyphs: [
+          glyph(G_CLEF, 15, on(TREBLE_BOTTOM, 2), 10),
+          mark(50, 95),
+          glyph(NOTEHEAD, 60, on(TREBLE_BOTTOM, 0)),
+          glyph(NOTEHEAD, 90, on(TREBLE_BOTTOM, 0)),
+          glyph(NOTEHEAD, 130, on(TREBLE_BOTTOM, 0)), // after the line
+        ],
+      });
+      expect(names(findNotes(content, emptyContext()).notes)).toEqual([
+        "E5@1",
+        "E5@1",
+        "E4@1",
+      ]);
+    });
+
+    it("lowers the note under an 8 below the staff when it has no line", () => {
+      const content = page({
+        horizontal: staffLines(100),
+        glyphs: [
+          glyph(G_CLEF, 15, on(TREBLE_BOTTOM, 2), 10),
+          mark(60, 140),
+          glyph(NOTEHEAD, 60, on(TREBLE_BOTTOM, 0)),
+          glyph(NOTEHEAD, 100, on(TREBLE_BOTTOM, 0)),
+        ],
+      });
+      expect(names(findNotes(content, emptyContext()).notes)).toEqual(["E3@1", "E4@1"]);
+    });
+  });
+
+  describe("ties", () => {
+    const tip = (x: number, step: number, bottom = TREBLE_BOTTOM): [number, number] => [
+      x,
+      on(bottom, step) - 2,
+    ];
+
+    it("holds on a note tied from the same pitch, even across a barline", () => {
+      const content = page({
+        horizontal: staffLines(100),
+        vertical: [{ start: 100, end: 124, at: 200, thickness: 1 }],
+        glyphs: [
+          glyph(G_CLEF, 15, on(TREBLE_BOTTOM, 2), 10),
+          glyph(NOTEHEAD, 60, on(TREBLE_BOTTOM, 0)), // E4
+          glyph(NOTEHEAD, 100, on(TREBLE_BOTTOM, 0)), // E4, tied
+          glyph(NOTEHEAD, 140, on(TREBLE_BOTTOM, 2)), // G4, slurred: struck
+          glyph(SHARP, 170, on(TREBLE_BOTTOM, 1)),
+          glyph(NOTEHEAD, 180, on(TREBLE_BOTTOM, 1)), // F#4
+          glyph(NOTEHEAD, 220, on(TREBLE_BOTTOM, 1)), // tied over the bar: still F#4
+        ],
+        curves: [
+          { left: tip(70, 0), right: tip(98, 0) },
+          { left: tip(110, 0), right: tip(138, 2) },
+          { left: tip(190, 1), right: tip(218, 1) },
+        ],
+      });
+      const { notes } = findNotes(content, emptyContext());
+      expect(names(notes)).toEqual(["E4@1", "E4@1", "G4@1", "F#4@1", "F#4@2"]);
+      expect(notes.map((note) => note.tied)).toEqual([false, true, false, false, true]);
+    });
+
+    it("reads a curve to a sharpened note in the same bar as a slur", () => {
+      const content = page({
+        horizontal: staffLines(100),
+        glyphs: [
+          glyph(G_CLEF, 15, on(TREBLE_BOTTOM, 2), 10),
+          glyph(NOTEHEAD, 60, on(TREBLE_BOTTOM, 1)), // F4
+          glyph(SHARP, 90, on(TREBLE_BOTTOM, 1)),
+          glyph(NOTEHEAD, 100, on(TREBLE_BOTTOM, 1)), // F#4
+        ],
+        curves: [{ left: tip(70, 1), right: tip(98, 1) }],
+      });
+      const { notes } = findNotes(content, emptyContext());
+      expect(names(notes)).toEqual(["F4@1", "F#4@1"]);
+      expect(notes.map((note) => note.tied)).toEqual([false, false]);
+    });
+
+    it("carries a tie cut by the end of a system on to the next one", () => {
+      const content = page({
+        // Two treble staves with no barline joining them: two systems.
+        horizontal: [...staffLines(100), ...staffLines(300)],
+        glyphs: [
+          glyph(G_CLEF, 15, on(TREBLE_BOTTOM, 2), 10),
+          glyph(NOTEHEAD, 400, on(TREBLE_BOTTOM, 0)), // E4, tie runs off
+          glyph(G_CLEF, 15, on(324, 2), 10),
+          glyph(NOTEHEAD, 60, on(324, 0)), // E4, held on
+          glyph(NOTEHEAD, 100, on(324, 0)), // E4, struck again
+        ],
+        curves: [
+          { left: tip(410, 0), right: tip(495, 0) },
+          { left: tip(30, 0, 324), right: tip(58, 0, 324) },
+        ],
+      });
+      const { notes } = findNotes(content, emptyContext());
+      expect(notes.map((note) => note.tied)).toEqual([false, true, false]);
+    });
   });
 });

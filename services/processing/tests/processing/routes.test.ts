@@ -36,10 +36,13 @@ describeWithDatabase("processing HTTP API", () => {
         version: "test",
         libraryUrl: "",
         libraryTimeoutMs: 1000,
+        maxScanPages: 2,
       },
       checkDatabase: async () => true,
       log: () => {},
-      routes: annotationRoutes(createAnnotationRepository(database.pool(), readSheetFile)),
+      routes: annotationRoutes(
+        createAnnotationRepository(database.pool(), readSheetFile, { maxScanPages: 2 }),
+      ),
     });
     server = app.listen(0, () => {
       baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -96,6 +99,34 @@ describeWithDatabase("processing HTTP API", () => {
     const response = await send("POST", { sheetId: 2 });
     expect(response.status).toBe(503);
     expect((await response.json()).error).toContain("Audiveris");
+  });
+
+  it("answers 422 for scans longer than the page limit", async () => {
+    const page = { width: 600, height: 800 };
+    jest
+      .mocked(extractPdfNotes)
+      .mockResolvedValue({ pages: [page, page, page], pagesWithStaves: 0, notes: [] });
+    jest.mocked(audiverisPath).mockReturnValue("/opt/audiveris/bin/Audiveris");
+    const response = await send("POST", { sheetId: 2 });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({
+      error:
+        "This scan has 3 pages. Scans of up to 2 pages can be read; split it into shorter files and upload them separately.",
+    });
+  });
+
+  it("rejects an invalid style with 400 and keeps the saved one", async () => {
+    await send("POST", { sheetId: 1 });
+    await send("PATCH", { sheetId: 1, style: { color: "red" } });
+
+    for (const style of [{ color: "pink" }, { showOctave: "yes" }, "blue", null, []]) {
+      const response = await send("PATCH", { sheetId: 1, style });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: expect.stringMatching(/^style/) });
+    }
+
+    const read = await fetch(`${baseUrl}/annotations?sheetId=1`);
+    expect(await read.json()).toMatchObject({ style: { color: "red" } });
   });
 
   it("answers 404 for unknown or invalid sheets", async () => {

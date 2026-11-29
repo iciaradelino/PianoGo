@@ -1,4 +1,5 @@
 import express from "express";
+import { parseStyleChange } from "./annotation-style";
 import type { AnnotationRepository } from "./repository";
 
 function sheetIdFromQuery(req: express.Request) {
@@ -34,6 +35,10 @@ export function annotationRoutes(annotations: AnnotationRepository) {
         error:
           "The library is not responding, so this sheet can't be annotated right now. Try again in a minute.",
       });
+    } else if (result.reason === "too-many-pages") {
+      res.status(422).json({
+        error: `This scan has ${result.pages} pages. Scans of up to ${result.maxPages} pages can be read; split it into shorter files and upload them separately.`,
+      });
     } else if (result.reason === "no-reader") {
       res.status(503).json({
         error:
@@ -46,7 +51,12 @@ export function annotationRoutes(annotations: AnnotationRepository) {
 
   router.patch("/annotations", async (req, res) => {
     const { sheetId, style } = body(req);
-    const annotation = await annotations.updateAnnotationStyle(Number(sheetId), style);
+    const parsed = parseStyleChange(style);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const annotation = await annotations.updateAnnotationStyle(Number(sheetId), parsed.change);
     if (!annotation) {
       res.status(404).json({ error: "Generate annotations for this sheet first." });
       return;

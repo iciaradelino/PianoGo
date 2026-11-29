@@ -120,3 +120,28 @@ export function validateUpload(input: {
     extension,
   };
 }
+
+/**
+ * Checks that a file's first bytes match its extension, so a file renamed to
+ * .pdf or .musicxml is turned away here instead of failing later in previews
+ * and annotations. `.mxl` is compressed MusicXML, which is a zip archive.
+ */
+export function checkFileContents(extension: string, bytes: Buffer) {
+  const start = bytes.subarray(0, 64);
+  if (extension === ".pdf") {
+    if (!start.toString("latin1").startsWith("%PDF")) {
+      throw new SheetInputError("This file is not a PDF.");
+    }
+  } else if (extension === ".mxl") {
+    if (!start.subarray(0, 4).equals(Buffer.from("PK\x03\x04", "latin1"))) {
+      throw new SheetInputError("This file is not a compressed MusicXML (.mxl) file.");
+    }
+  } else {
+    // MusicXML is UTF-8 text, or UTF-16, which starts with a byte-order mark.
+    const bom = start.subarray(0, 2).toString("hex");
+    const utf16 = bom === "fffe" || bom === "feff";
+    if (!utf16 && !/^(\uFEFF)?\s*</.test(start.toString("utf8"))) {
+      throw new SheetInputError("This file is not a MusicXML file.");
+    }
+  }
+}

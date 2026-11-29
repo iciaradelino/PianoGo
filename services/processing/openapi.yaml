@@ -15,6 +15,8 @@ info:
 
     Every error response has the shape `{ "error": "<message for the user>" }`.
 servers:
+  - url: https://iadelino-ieu2024-processing.lemonwater-3dc9606c.francecentral.azurecontainerapps.io
+    description: Azure (Container App iadelino-ieu2024-processing)
   - url: http://localhost:8002
     description: Local (docker compose)
 tags:
@@ -101,6 +103,16 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
               example: { error: Sheet not found. }
+        "422":
+          description: |
+            The sheet is a scan with more pages than MAX_SCAN_PAGES (10 by
+            default), so it is not handed to Audiveris.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example:
+                error: This scan has 14 pages. Scans of up to 10 pages can be read; split it into shorter files and upload them separately.
+        "413": { $ref: "#/components/responses/BodyTooLarge" }
         "500": { $ref: "#/components/responses/ServerError" }
         "503":
           description: |
@@ -120,7 +132,10 @@ paths:
       tags: [annotations]
       operationId: updateAnnotationStyle
       summary: Change how a sheet's note names are drawn
-      description: Unknown or missing style fields keep their current value.
+      description: |
+        Fields left out keep their saved value and unknown fields are ignored.
+        A field sent with a value outside its options is rejected with 400 and
+        nothing is saved.
       requestBody:
         required: true
         content:
@@ -137,13 +152,19 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Annotation" }
-        "400": { $ref: "#/components/responses/UnreadableBody" }
+        "400":
+          description: The body is not valid JSON, or the style is not an object or has a value outside its options.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "style.size must be one of: small, medium, large." }
         "404":
           description: The sheet has no annotation yet.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
               example: { error: Generate annotations for this sheet first. }
+        "413": { $ref: "#/components/responses/BodyTooLarge" }
         "500": { $ref: "#/components/responses/ServerError" }
     delete:
       tags: [annotations]
@@ -198,6 +219,12 @@ components:
           example: { error: Sheet not found. }
     UnreadableBody:
       description: The body is not valid JSON.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: The request could not be read. }
+    BodyTooLarge:
+      description: The JSON body is larger than 100 KB.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -270,7 +297,7 @@ components:
     PdfNote:
       type: object
       description: One note head, in PDF points from the page's top-left corner.
-      required: [page, x, y, width, height, staffSpace, staffBottom, step, alter, octave, measure, pianoKeyIndex]
+      required: [page, x, y, width, height, staffSpace, staffBottom, step, alter, octave, measure, tied, pianoKeyIndex]
       properties:
         page: { type: integer, minimum: 1 }
         x: { type: number }
@@ -283,6 +310,7 @@ components:
         alter: { type: integer, description: Semitones from the natural note (♭ = -1). }
         octave: { type: integer, description: Scientific pitch octave (middle C is C4). }
         measure: { type: integer, minimum: 1 }
+        tied: { type: boolean, description: "Held on from the note before it by a tie, so not struck again." }
         pianoKeyIndex: { type: integer, description: Key on an 88-key piano counted from A0 (0); C8 is 87. }
 
     Error:

@@ -169,5 +169,7 @@ export type PdfNoteRecord = {
   alter: number;
   octave: number;
   measure: number;
+  /** Held on from the note before it by a tie, so not struck again. */
+  tied: boolean;
   pianoKeyIndex: number;
 };

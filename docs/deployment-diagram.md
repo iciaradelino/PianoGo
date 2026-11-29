@@ -21,7 +21,7 @@ flowchart LR
     MI["Managed identity iadelino-ieu2024-github<br/>federated credential for GitHub OIDC<br/>Contributor on the resource group"]
     subgraph ENV["Container Apps environment iadelino-ieu2024-env (Consumption)"]
       LAPP["Container App iadelino-ieu2024-library<br/>0–1 replicas · 0.5 vCPU · 1 GiB<br/>secret database-url"]
-      PAPP["Container App iadelino-ieu2024-processing<br/>0–1 replicas · 0.5 vCPU · 1 GiB<br/>secret database-url · LIBRARY_URL"]
+      PAPP["Container App iadelino-ieu2024-processing<br/>0–1 replicas · 1 vCPU · 2 GiB<br/>secret database-url · LIBRARY_URL<br/>includes Audiveris"]
     end
     LOGS[("Log Analytics workspace<br/>(console logs of both apps)")]
     subgraph SQL["Azure SQL server iadelino-ieu2024-sql"]

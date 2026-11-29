@@ -48,7 +48,8 @@ services:
       GIT_SHA: { default: dev, description: "Commit the image was built from, reported by /health; set at build time" }
       LIBRARY_URL: { default: "http://library:8001", description: "Base URL of the library service" }
       LIBRARY_TIMEOUT_S: { default: 10, description: "Timeout for calls to library" }
-      AUDIVERIS_PATH: { default: "", description: "Launcher of Audiveris, for reading scanned PDFs; not installed in the image, so scans answer 503 (ADR-10)" }
+      MAX_SCAN_PAGES: { default: 10, description: "Longest scan, in pages, handed to Audiveris; longer ones answer 422" }
+      AUDIVERIS_PATH: { default: "/opt/audiveris/bin/Audiveris", description: "Launcher of Audiveris, for reading scanned PDFs; installed in the image (ADR-10)" }
     calls:
       - service: library
         url_env: LIBRARY_URL

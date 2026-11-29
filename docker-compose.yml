@@ -78,6 +78,9 @@ services:
       context: ./services/processing
       args:
         GIT_SHA: ${GIT_SHA:-dev}
+    # The image includes Audiveris, which is x86_64 only. On Apple silicon it
+    # runs under Rosetta (the same Docker Desktop setting SQL Server needs).
+    platform: linux/amd64
     # Deliberately not waiting for library: processing must start and serve
     # its own data even when library is down (§3).
     depends_on:

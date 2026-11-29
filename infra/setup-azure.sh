@@ -35,6 +35,11 @@ IDENTITY=$PREFIX-github
 PLACEHOLDER_IMAGE=mcr.microsoft.com/k8se/quickstart:latest
 PROFESSORS=(amartini@faculty.ie.edu bserra@faculty.ie.edu)
 declare -A PORTS=([library]=8001 [processing]=8002)
+# Size of one replica. Processing is bigger because it runs Audiveris on
+# scanned PDFs, a Java program that needs about 0.6 GiB a page (ADR-10). CD
+# applies the same sizes on every deploy.
+declare -A CPUS=([library]=0.5 [processing]=1.0)
+declare -A MEMORY=([library]=1.0Gi [processing]=2.0Gi)
 SERVICES=(library processing)
 
 # On Windows, az is az.cmd and may not be on Git Bash's PATH.
@@ -160,13 +165,14 @@ for service in "${SERVICES[@]}"; do
   fi
   if az containerapp show --name "$app" --resource-group "$RG" --output none 2>/dev/null; then
     az containerapp secret set --name "$app" --resource-group "$RG" --secrets database-url="$url" --output none
-    az containerapp update --name "$app" --resource-group "$RG" --set-env-vars "${env_vars[@]}" --output none
+    az containerapp update --name "$app" --resource-group "$RG" --set-env-vars "${env_vars[@]}" \
+      --cpu "${CPUS[$service]}" --memory "${MEMORY[$service]}" --output none
   else
     # CORS is handled in the services (ALLOWED_ORIGIN), not by the ingress,
     # whose CORS setting rejects JSON preflights (guide, step 5).
     az containerapp create --name "$app" --resource-group "$RG" --environment "$CONTAINER_ENV" \
       --image "$PLACEHOLDER_IMAGE" --ingress external --target-port "${PORTS[$service]}" \
-      --min-replicas 0 --max-replicas 1 --cpu 0.5 --memory 1.0Gi \
+      --min-replicas 0 --max-replicas 1 --cpu "${CPUS[$service]}" --memory "${MEMORY[$service]}" \
       --secrets database-url="$url" --env-vars "${env_vars[@]}" --output none
   fi
   echo "$app: $(app_url "$service")"
