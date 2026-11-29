@@ -77,6 +77,11 @@ const KEY_SIGNATURE_GAP = 2.5;
 const KEY_SIGNATURE_REACH = 3;
 // Barline ends may overshoot the outer staff lines by their own thickness.
 const BARLINE_END_TOLERANCE = 0.3;
+// Strokes of one double or repeat barline are closer than this, in staff
+// spaces; the narrowest real bar, one note, is about three spaces wide.
+const BARLINE_GROUP_GAP = 1.5;
+// Pieces of one vertical line share x within this many points.
+const COLLINEAR_TOLERANCE = 0.2;
 // How far beside a notehead a stem can be attached.
 const STEM_REACH = 0.3;
 
@@ -207,6 +212,55 @@ function endsAtNotehead(segment: Segment, heads: PlacedGlyph[], space: number) {
 }
 
 /**
+ * Adds the lines made by joining vertical pieces at the same x. MuseScore
+ * draws a barline as one piece per staff plus one across the gap to the next
+ * staff. The pieces stay too: a barline can touch a stem at the same x, and
+ * the joined line then ends on a notehead.
+ */
+function withJoinedVertical(vertical: Segment[], space: number): Segment[] {
+  const sorted = [...vertical].sort((a, b) => a.at - b.at || a.start - b.start);
+  const joined: Segment[] = [];
+  const reach = space * BARLINE_END_TOLERANCE;
+  let run: Segment | null = null;
+  let pieces = 0;
+  const close = () => {
+    if (run && pieces > 1) joined.push(run);
+  };
+  for (const segment of sorted) {
+    if (
+      run &&
+      Math.abs(segment.at - run.at) <= COLLINEAR_TOLERANCE &&
+      segment.start <= run.end + reach
+    ) {
+      run.end = Math.max(run.end, segment.end);
+      run.thickness = Math.max(run.thickness, segment.thickness);
+      pieces += 1;
+    } else {
+      close();
+      run = { ...segment };
+      pieces = 1;
+    }
+  }
+  close();
+  return [...vertical, ...joined];
+}
+
+/**
+ * Keeps one x for each double or repeat barline: the last stroke, which is
+ * where a following key signature starts from.
+ */
+function groupStrokes(xs: number[], space: number) {
+  const kept: number[] = [];
+  let previous = -Infinity;
+  for (const x of [...xs].sort((a, b) => a - b)) {
+    if (x - previous < BARLINE_GROUP_GAP * space) kept[kept.length - 1] = x;
+    else kept.push(x);
+    previous = x;
+  }
+  return kept;
+}
+
+/**
  * A barline runs from the top line of a staff to the bottom line of the same
  * or a lower staff. Stems can do that too, but they end at a notehead.
  */
@@ -218,6 +272,7 @@ function findBarlines(
   const barlines: Segment[] = [];
   const space = staves[0]?.space ?? 0;
   const tolerance = space * BARLINE_END_TOLERANCE;
+  vertical = withJoinedVertical(vertical, space);
   const near = (value: number, targets: number[]) =>
     targets.some((target) => Math.abs(value - target) <= tolerance);
   const tops = staves.map((staff) => staff.top);
@@ -229,13 +284,12 @@ function findBarlines(
     barlines.push(segment);
     for (const staff of staves) {
       if (!spansStaff(segment, staff)) continue;
-      const duplicate = staff.barlines.some(
-        (x) => Math.abs(x - segment.at) < staff.space,
-      );
-      if (!duplicate) staff.barlines.push(segment.at);
+      staff.barlines.push(segment.at);
     }
   }
-  staves.forEach((staff) => staff.barlines.sort((a, b) => a - b));
+  staves.forEach((staff) => {
+    staff.barlines = groupStrokes(staff.barlines, staff.space);
+  });
   return barlines;
 }
 
@@ -370,6 +424,11 @@ function keySignatures(
     .map((run) => ({ x: run[0].glyph.x, kind: "key", accidentals: run }));
 }
 
+/** The barlines that end a bar: one at the very start of the staff ends none. */
+function barsEnded(staff: Staff) {
+  return staff.barlines.filter((x) => x - staff.left > staff.space);
+}
+
 function readStaff(
   staff: Staff,
   items: StaffItem[],
@@ -384,10 +443,7 @@ function readStaff(
       clef: { letter: item.letter, octaveShift: item.octaveShift, step: item.step },
     })),
     ...keySignatures(loose, staff, clefItems),
-    // A barline at the very start of the staff begins no new bar.
-    ...staff.barlines
-      .filter((x) => x - staff.left > staff.space)
-      .map((x) => ({ x, kind: "barline" as const })),
+    ...barsEnded(staff).map((x) => ({ x, kind: "barline" as const })),
     ...items
       .filter((item): item is HeadItem => item.kind === "notehead")
       .map((head) => ({ x: head.glyph.x, kind: "notehead" as const, head })),
@@ -476,9 +532,7 @@ export function findNotes(content: PageContent, context: ScoreContext) {
       notes.push(...result.notes);
       clefs[index] = result.clef;
       keys[index] = result.key;
-      if (index === 0) {
-        bars = staff.barlines.filter((x) => x - staff.left > staff.space).length;
-      }
+      if (index === 0) bars = barsEnded(staff).length;
     });
     measure += bars;
   }
