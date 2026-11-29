@@ -94,6 +94,9 @@ export function useMeasurePractice(
     const context = pianoContext();
     if (!measure || !context) return;
     stop();
+    // Forget a clicked note, or its key lights up again when the measure
+    // ends and looks like one more step.
+    setSelection({ measureId: measure.id, noteId: null });
     const { steps } = measure;
     preparePianoNotes(steps.flat().map((note) => note.midi));
     const start = context.currentTime + LEAD_IN_SECONDS;
