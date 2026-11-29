@@ -514,7 +514,9 @@ function markTies(notes: StaffNote[], curves: Curve[], openTies: OpenTie[]) {
         end !== start &&
         end.staff === start.staff &&
         end.note.x > start.note.x &&
-        samePitch(start.note, end.note)
+        samePitch(start.note, end.note) &&
+        // In one bar, a different accidental is a new note: a slur to it.
+        (end.note.measure !== start.note.measure || end.note.alter === start.note.alter)
       ) {
         end.note.tied = true;
         end.note.alter = start.note.alter;

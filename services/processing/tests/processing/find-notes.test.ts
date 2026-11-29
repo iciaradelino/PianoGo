@@ -211,6 +211,22 @@ describe("findNotes", () => {
       expect(notes.map((note) => note.tied)).toEqual([false, true, false, false, true]);
     });
 
+    it("reads a curve to a sharpened note in the same bar as a slur", () => {
+      const content = page({
+        horizontal: staffLines(100),
+        glyphs: [
+          glyph(G_CLEF, 15, on(TREBLE_BOTTOM, 2), 10),
+          glyph(NOTEHEAD, 60, on(TREBLE_BOTTOM, 1)), // F4
+          glyph(SHARP, 90, on(TREBLE_BOTTOM, 1)),
+          glyph(NOTEHEAD, 100, on(TREBLE_BOTTOM, 1)), // F#4
+        ],
+        curves: [{ left: tip(70, 1), right: tip(98, 1) }],
+      });
+      const { notes } = findNotes(content, emptyContext());
+      expect(names(notes)).toEqual(["F4@1", "F#4@1"]);
+      expect(notes.map((note) => note.tied)).toEqual([false, false]);
+    });
+
     it("carries a tie cut by the end of a system on to the next one", () => {
       const content = page({
         // Two treble staves with no barline joining them: two systems.
