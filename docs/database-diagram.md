@@ -2,6 +2,8 @@
 
 Each service owns one Azure SQL database (in compose, one SQL Server with two databases) and creates its tables only through its own migrations (ADR-7). These diagrams match `services/library/migrations/` (001 and 002) and `services/processing/migrations/` (001, 002 and 003). Each service user can only open its own database, so there are no foreign keys between them: `annotations.sheet_id` refers to a library sheet by value.
 
+Rendered image of both diagrams, as used in the report: [images/database-diagram.png](images/database-diagram.png).
+
 ## library: `iadelino-ieu2024-library-db`
 
 ```mermaid
