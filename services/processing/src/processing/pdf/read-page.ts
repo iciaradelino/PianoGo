@@ -27,12 +27,16 @@ export type Segment = {
   thickness: number;
 };
 
+/** A curved line, such as a tie or slur, by its two tips. */
+export type Curve = { left: [number, number]; right: [number, number] };
+
 export type PageContent = {
   width: number;
   height: number;
   glyphs: PlacedGlyph[];
   horizontal: Segment[];
   vertical: Segment[];
+  curves: Curve[];
 };
 
 export type PdfOps = Record<string, number>;
@@ -122,6 +126,8 @@ function initialState(): State {
 }
 
 type Subpath = [number, number][];
+/** One subpath's on-curve points, and whether any part of it is curved. */
+type Run = { points: Subpath; bent: boolean };
 
 /**
  * @param viewport maps PDF user space to top-left page points
@@ -138,11 +144,21 @@ export function readPage(
   const glyphs: PlacedGlyph[] = [];
   const horizontal: Segment[] = [];
   const vertical: Segment[] = [];
+  const curves: Curve[] = [];
   const stack: State[] = [];
   let state = initialState();
   let subpaths: Subpath[] = [];
   // pdf.js may split one path over several constructPath operations.
   let current: Subpath | null = null;
+  // The points curves pass through (not their control points), per subpath.
+  let curved: Run[] = [];
+  let curvedCurrent: Run | null = null;
+
+  function curvedPoint(point: [number, number], isCurve: boolean) {
+    if (!curvedCurrent) return;
+    curvedCurrent.points.push(point);
+    if (isCurve) curvedCurrent.bent = true;
+  }
 
   function addLine(
     [x0, y0]: [number, number],
@@ -195,8 +211,21 @@ export function readPage(
         }
       }
     }
+    for (const run of curved) {
+      if (!run.bent) continue;
+      const points = run.points.map(([x, y]) => apply(device, x, y));
+      const left = points.reduce((a, b) => (b[0] < a[0] ? b : a));
+      const right = points.reduce((a, b) => (b[0] > a[0] ? b : a));
+      if (right[0] > left[0]) curves.push({ left, right });
+    }
+    resetPath();
+  }
+
+  function resetPath() {
     subpaths = [];
     current = null;
+    curved = [];
+    curvedCurrent = null;
   }
 
   function constructPath(ops: number[], args: number[]) {
@@ -205,20 +234,25 @@ export function readPage(
       if (op === OPS.moveTo) {
         current = [[args[cursor], args[cursor + 1]]];
         subpaths.push(current);
+        curvedCurrent = { points: [[args[cursor], args[cursor + 1]]], bent: false };
+        curved.push(curvedCurrent);
         cursor += 2;
       } else if (op === OPS.lineTo) {
         const point: [number, number] = [args[cursor], args[cursor + 1]];
         if (current) current.push(point);
         else subpaths.push((current = [point]));
+        curvedPoint(point, false);
         cursor += 2;
       } else if (op === OPS.curveTo) {
         // Curves are never staff lines; end the straight run here.
         current = [[args[cursor + 4], args[cursor + 5]]];
         subpaths.push(current);
+        curvedPoint([args[cursor + 4], args[cursor + 5]], true);
         cursor += 6;
       } else if (op === OPS.curveTo2 || op === OPS.curveTo3) {
         current = [[args[cursor + 2], args[cursor + 3]]];
         subpaths.push(current);
+        curvedPoint([args[cursor + 2], args[cursor + 3]], true);
         cursor += 4;
       } else if (op === OPS.rectangle) {
         const [x, y, w, h] = args.slice(cursor, cursor + 4);
@@ -230,6 +264,7 @@ export function readPage(
           [x, y],
         ]);
         current = null;
+        curvedCurrent = null;
         cursor += 4;
       } else if (op === OPS.closePath && current && current.length > 0) {
         current.push(current[0]);
@@ -327,8 +362,7 @@ export function readPage(
         paintPath(true, true);
         break;
       case OPS.endPath:
-        subpaths = [];
-        current = null;
+        resetPath();
         break;
       case OPS.beginText:
         state.textMatrix = IDENTITY;
@@ -390,5 +424,6 @@ export function readPage(
     glyphs,
     horizontal,
     vertical,
+    curves,
   };
 }

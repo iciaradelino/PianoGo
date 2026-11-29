@@ -130,6 +130,7 @@ describe("readOmrProject", () => {
       alter: 0,
       octave: 4,
       measure: 1,
+      tied: false,
     });
   });
 
@@ -144,5 +145,41 @@ describe("readOmrProject", () => {
       "p3 F4@1",
       "p3 Bb3@1",
     ]);
+  });
+
+  it("holds on the notes Audiveris tied, keeping the first note's accidental", () => {
+    const tied = `<sheet number="1">
+  <picture width="600" height="800"/>
+  <scale><interline main="20"/></scale>
+  <page>
+    <system>
+      <part>${staff("1", 180)}</part>
+      <stack left="0" right="250"/>
+      <stack left="250" right="1000"/>
+      <sig>
+        <inters>
+          <clef id="1" staff="1" shape="G_CLEF" pitch="2">${bounds(50)}</clef>
+          <alter id="2" staff="1" shape="SHARP">${bounds(90)}</alter>
+          <head id="3" staff="1" pitch="0">${bounds(100)}</head>
+          <head id="4" staff="1" pitch="0">${bounds(300)}</head>
+          <head id="5" staff="1" pitch="2">${bounds(400)}</head>
+          <head id="6" staff="1" pitch="2">${bounds(500)}</head>
+          <slur id="7" staff="1" tie="true">${bounds(110)}</slur>
+          <slur id="8" staff="1">${bounds(410)}</slur>
+        </inters>
+        <relations>
+          <relation source="2" target="3"><alter-head/></relation>
+          <relation source="7" target="3"><slur-head side="LEFT"/></relation>
+          <relation source="7" target="4"><slur-head side="RIGHT"/></relation>
+          <relation source="8" target="5"><slur-head side="LEFT"/></relation>
+          <relation source="8" target="6"><slur-head side="RIGHT"/></relation>
+        </relations>
+      </sig>
+    </system>
+  </page>
+</sheet>`;
+    const read = readOmrProject(makeZip({ "sheet#1/sheet#1.xml": tied }), [pageSize]);
+    expect(names(read)).toEqual(["p1 B#4@1", "p1 B#4@2", "p1 G4@2", "p1 G4@2"]);
+    expect(read.map((note) => note.tied)).toEqual([false, true, false, false]);
   });
 });

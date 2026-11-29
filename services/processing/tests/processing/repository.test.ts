@@ -36,6 +36,7 @@ function note(overrides: Partial<PdfPageNote> = {}): PdfPageNote {
     alter: 0,
     octave: 4,
     measure: 1,
+    tied: false,
     ...overrides,
   };
 }

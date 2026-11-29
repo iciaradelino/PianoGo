@@ -21,6 +21,20 @@ describe("identifyGlyphs", () => {
     ]);
   });
 
+  it("reads SMuFL ottava marks, even alone in their own text font", () => {
+    expect(
+      identifyGlyphs([
+        glyph("Bravura_Text", 0xe510),
+        glyph("Leland", 0xe512),
+        glyph("Leland", 0xe515),
+      ]),
+    ).toEqual([
+      { kind: "ottava", octaves: 1, direction: null },
+      { kind: "ottava", octaves: 1, direction: -1 },
+      { kind: "ottava", octaves: 2, direction: 1 },
+    ]);
+  });
+
   it("matches each font to the table that knows most of its glyphs", () => {
     // 0xe11a is a double flat in MuseScore 2 but nothing in SMuFL; the
     // MScore font is recognised from its other glyphs.
