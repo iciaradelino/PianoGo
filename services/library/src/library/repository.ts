@@ -1,5 +1,6 @@
 import sql from "mssql";
 import {
+  checkFileContents,
   SheetInputError,
   validateSheetDetails,
   validateUpload,
@@ -84,6 +85,7 @@ export function createSheetRepository(pool: sql.ConnectionPool) {
         throw new SheetInputError("This file is too large.");
       }
       const parsed = validateUpload(input);
+      checkFileContents(parsed.extension, input.bytes);
 
       // One statement, so the row and its file are stored together or not at all.
       const result = await pool

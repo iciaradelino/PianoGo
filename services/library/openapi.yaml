@@ -94,7 +94,9 @@ paths:
         "400":
           description: |
             A field is missing or invalid, the file is not a PDF or MusicXML
-            file, or it is larger than 20 MB.
+            file, its contents do not match its extension (a .pdf must start
+            with %PDF, an .mxl must be a zip, a .musicxml or .xml must be
+            XML text), or it is larger than 20 MB.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }

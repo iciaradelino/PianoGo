@@ -53,6 +53,9 @@ describeWithDatabase("sheet repository", () => {
         "This file is too large.",
       );
       await expect(upload({ originalFilename: "song.mp3" })).rejects.toThrow(SheetInputError);
+      await expect(upload({ originalFilename: "renamed.pdf" })).rejects.toThrow(
+        "This file is not a PDF.",
+      );
       expect(await sheets.listSheets()).toEqual([]);
     });
 
@@ -65,7 +68,11 @@ describeWithDatabase("sheet repository", () => {
   describe("listSheets", () => {
     it("lists the newest sheet first", async () => {
       const first = await upload({ title: "First" });
-      const second = await upload({ title: "Second", originalFilename: "second.pdf" });
+      const second = await upload({
+        title: "Second",
+        originalFilename: "second.pdf",
+        bytes: Buffer.from("%PDF-1.4"),
+      });
       expect((await sheets.listSheets()).map((sheet) => [sheet.id, sheet.fileType])).toEqual([
         [second.id, "pdf"],
         [first.id, "musicxml"],
