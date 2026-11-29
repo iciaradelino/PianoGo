@@ -1,4 +1,5 @@
 import {
+  checkFileContents,
   fileKind,
   SheetInputError,
   validateSheetDetails,
@@ -89,6 +90,27 @@ describe("validateSheetDetails", () => {
   it("rejects an unknown practice status", () => {
     expect(() => validateSheetDetails({ ...details, status: "Done" })).toThrow(
       "Choose a practice status.",
+    );
+  });
+});
+
+describe("checkFileContents", () => {
+  it("accepts files whose first bytes match their extension", () => {
+    expect(() => checkFileContents(".pdf", Buffer.from("%PDF-1.4\n"))).not.toThrow();
+    expect(() => checkFileContents(".mxl", Buffer.from("PK\x03\x04rest", "latin1"))).not.toThrow();
+    expect(() => checkFileContents(".musicxml", Buffer.from("\uFEFF  <?xml?>"))).not.toThrow();
+    expect(() => checkFileContents(".xml", Buffer.from("\uFEFF<score-partwise/>", "utf16le"))).not.toThrow();
+  });
+
+  it("turns away a file renamed to another type", () => {
+    const zip = Buffer.from("PK\x03\x04rest", "latin1");
+    expect(() => checkFileContents(".pdf", zip)).toThrow("This file is not a PDF.");
+    expect(() => checkFileContents(".musicxml", Buffer.from("%PDF-1.4"))).toThrow(
+      "This file is not a MusicXML file.",
+    );
+    expect(() => checkFileContents(".xml", zip)).toThrow(SheetInputError);
+    expect(() => checkFileContents(".mxl", Buffer.from("<score-partwise/>"))).toThrow(
+      "This file is not a compressed MusicXML (.mxl) file.",
     );
   });
 });

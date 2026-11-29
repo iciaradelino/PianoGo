@@ -161,6 +161,69 @@ describe("findNotes", () => {
     expect(names(findNotes(content, emptyContext()).notes)).toEqual(["B4@1", "Bb4@2"]);
   });
 
+  it("counts a repeat barline's two strokes as one bar", () => {
+    const content = page({
+      horizontal: staffLines(100),
+      vertical: [
+        // Thin and thick stroke of a repeat sign, 1.2 staff spaces apart.
+        { start: 100, end: 124, at: 200, thickness: 0.5 },
+        { start: 100, end: 124, at: 207.2, thickness: 2 },
+        { start: 100, end: 124, at: 400, thickness: 0.5 },
+      ],
+      glyphs: [
+        glyph(G_CLEF, 15, on(TREBLE_BOTTOM, 2), 10),
+        glyph(NOTEHEAD, 60, on(TREBLE_BOTTOM, 4)),
+        glyph(NOTEHEAD, 260, on(TREBLE_BOTTOM, 4)),
+        glyph(NOTEHEAD, 450, on(TREBLE_BOTTOM, 4)),
+      ],
+    });
+    const result = findNotes(content, emptyContext());
+    expect(names(result.notes)).toEqual(["B4@1", "B4@2", "B4@3"]);
+    expect(result.context.measure).toBe(3);
+  });
+
+  it("joins a barline drawn in one piece per staff, as MuseScore does", () => {
+    // Each barline: staff 1 down to staff 2's top line, then through staff 2.
+    const pieces = (at: number): Segment[] => [
+      { start: 100, end: 160, at, thickness: 1 },
+      { start: 160, end: 184, at, thickness: 1 },
+    ];
+    const content = page({
+      horizontal: [...staffLines(100), ...staffLines(160)],
+      vertical: [...pieces(10), ...pieces(200), ...pieces(490)],
+      glyphs: [
+        glyph(G_CLEF, 15, on(TREBLE_BOTTOM, 2), 10),
+        glyph(NOTEHEAD, 60, on(TREBLE_BOTTOM, 4)),
+        glyph(NOTEHEAD, 260, on(TREBLE_BOTTOM, 4)),
+        glyph(F_CLEF, 15, on(BASS_BOTTOM, 6), 10),
+        glyph(NOTEHEAD, 60, on(BASS_BOTTOM, 6)),
+        glyph(NOTEHEAD, 260, on(BASS_BOTTOM, 6)),
+      ],
+    });
+    const result = findNotes(content, emptyContext());
+    expect(names(result.notes)).toEqual(["B4@1", "B4@2", "F3@1", "F3@2"]);
+    expect(result.context.measure).toBe(3);
+  });
+
+  it("keeps a barline that touches a stem at the same x", () => {
+    const content = page({
+      horizontal: staffLines(100),
+      vertical: [
+        { start: 100, end: 124, at: 200, thickness: 1 },
+        // A stem going down from the bottom line to a notehead below the staff.
+        { start: 124, end: 136, at: 200, thickness: 0.8 },
+      ],
+      glyphs: [
+        glyph(G_CLEF, 15, on(TREBLE_BOTTOM, 2), 10),
+        glyph(NOTEHEAD, 60, on(TREBLE_BOTTOM, 4)),
+        glyph(NOTEHEAD, 196, 136),
+        glyph(NOTEHEAD, 260, on(TREBLE_BOTTOM, 4)),
+      ],
+    });
+    const result = findNotes(content, emptyContext());
+    expect(result.notes.at(-1)?.measure).toBe(2);
+  });
+
   it("finds nothing on a page without staves, such as a scan", () => {
     const empty = findNotes(
       page({ glyphs: [glyph(NOTEHEAD, 60, 100)], horizontal: staffLines(100).slice(0, 3) }),
