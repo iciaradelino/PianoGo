@@ -145,7 +145,7 @@ Same in `services/processing`. `npm run lint` and `npm run typecheck` work in ea
 | Service | Tests | Statements | Branches | Functions | Lines |
 | --- | --- | --- | --- | --- | --- |
 | library | 81 | 99.1% | 92.02% | 97.01% | 100% |
-| processing | 145 | 98.38% | 91.96% | 97.28% | 99.14% |
+| processing | 155 | 98.5% | 91.92% | 98% | 99.24% |
 
 The cross-seam integration test runs against the real compose stack. It annotates a sheet across the seam, stops library, checks the 503 and that processing still serves its own data, then starts library again:
 
