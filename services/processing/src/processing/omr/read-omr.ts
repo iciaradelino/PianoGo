@@ -30,7 +30,14 @@ type StaffInfo = { id: string; bottom: number };
 type Event =
   | { x: number; kind: "clef"; clef: Clef }
   | { x: number; kind: "key"; key: Key }
-  | { x: number; kind: "head"; step: number; alter: number | null; box: Box };
+  | {
+      x: number;
+      kind: "head";
+      id: string;
+      step: number;
+      alter: number | null;
+      box: Box;
+    };
 
 const EVENT_ORDER: Record<Event["kind"], number> = { clef: 0, key: 1, head: 2 };
 
@@ -133,6 +140,36 @@ function accidentalsByHead(system: XmlElement, inters: XmlElement[]) {
   return byHead;
 }
 
+/**
+ * The heads a tie holds on, each to the head it starts from (null when the
+ * tie comes in from the previous system). Audiveris tells ties from slurs
+ * itself and links each to its heads by side.
+ */
+function tiedHeads(system: XmlElement, inters: XmlElement[]) {
+  const ties = new Set(
+    inters
+      .filter((inter) => inter.name === "slur" && inter.attributes.tie === "true")
+      .map((inter) => inter.attributes.id),
+  );
+  const ends = new Map<string, { left?: string; right?: string }>();
+  const relations = childrenNamed(child(child(system, "sig"), "relations"), "relation");
+  for (const relation of relations) {
+    const link = child(relation, "slur-head");
+    const tie = relation.attributes.source;
+    if (!link || !ties.has(tie)) continue;
+    const side = link.attributes.side === "LEFT" ? "left" : "right";
+    const heads = ends.get(tie) ?? {};
+    heads[side] = relation.attributes.target;
+    ends.set(tie, heads);
+  }
+
+  const tied = new Map<string, string | null>();
+  for (const { left, right } of ends.values()) {
+    if (right && right !== left) tied.set(right, left ?? null);
+  }
+  return tied;
+}
+
 type Scale = { x: number; y: number };
 
 type Context = { clefs: Clef[]; keys: Key[]; measure: number };
@@ -146,6 +183,8 @@ function readSystem(
   const staves = stavesOf(system);
   const inters = child(child(system, "sig"), "inters")?.children ?? [];
   const alters = accidentalsByHead(system, inters);
+  const ties = tiedHeads(system, inters);
+  const byHead = new Map<string, Omit<PdfPageNote, "page">>();
   const stacks = childrenNamed(system, "stack").map((stack) => ({
     left: numberAttribute(stack, "left") ?? 0,
     right: numberAttribute(stack, "right") ?? 0,
@@ -168,7 +207,7 @@ function readSystem(
       const step = stepOf(inter);
       if (step === null) continue;
       const alter = alters.get(inter.attributes.id) ?? null;
-      events.push({ x: box.x, kind: "head", step, alter, box });
+      events.push({ x: box.x, kind: "head", id: inter.attributes.id, step, alter, box });
     }
   }
 
@@ -204,7 +243,7 @@ function readSystem(
       const stepIndex = stepIndexOf(diatonic);
       if (event.alter !== null) barAccidentals.set(String(diatonic), event.alter);
 
-      notes.push({
+      const note = {
         x: event.box.x * scale.x,
         y: event.box.y * scale.y,
         width: event.box.width * scale.x,
@@ -215,11 +254,21 @@ function readSystem(
         alter: barAccidentals.get(String(diatonic)) ?? key.get(stepIndex) ?? 0,
         octave: Math.floor(diatonic / 7),
         measure: context.measure + Math.max(stack, 0),
-      });
+        tied: ties.has(event.id),
+      };
+      notes.push(note);
+      byHead.set(event.id, note);
     }
     context.clefs[index] = clef;
     context.keys[index] = key;
   });
+
+  // A held note keeps the accidental of the note it is tied from.
+  for (const [head, from] of ties) {
+    const note = byHead.get(head);
+    const start = from === null ? undefined : byHead.get(from);
+    if (note && start) note.alter = start.alter;
+  }
 
   context.measure += stacks.length;
   return notes;

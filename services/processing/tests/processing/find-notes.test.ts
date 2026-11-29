@@ -34,7 +34,15 @@ function on(bottom: number, step: number) {
 }
 
 function page(parts: Partial<PageContent>): PageContent {
-  return { width: 600, height: 800, glyphs: [], horizontal: [], vertical: [], ...parts };
+  return {
+    width: 600,
+    height: 800,
+    glyphs: [],
+    horizontal: [],
+    vertical: [],
+    curves: [],
+    ...parts,
+  };
 }
 
 function names(notes: { step: string; alter: number; octave: number; measure: number }[]) {
@@ -171,5 +179,56 @@ describe("findNotes", () => {
     expect(joined.staves).toHaveLength(1);
     expect(joined.staves[0].left).toBe(10);
     expect(joined.staves[0].right).toBe(500);
+  });
+
+  describe("ties", () => {
+    const tip = (x: number, step: number, bottom = TREBLE_BOTTOM): [number, number] => [
+      x,
+      on(bottom, step) - 2,
+    ];
+
+    it("holds on a note tied from the same pitch, even across a barline", () => {
+      const content = page({
+        horizontal: staffLines(100),
+        vertical: [{ start: 100, end: 124, at: 200, thickness: 1 }],
+        glyphs: [
+          glyph(G_CLEF, 15, on(TREBLE_BOTTOM, 2), 10),
+          glyph(NOTEHEAD, 60, on(TREBLE_BOTTOM, 0)), // E4
+          glyph(NOTEHEAD, 100, on(TREBLE_BOTTOM, 0)), // E4, tied
+          glyph(NOTEHEAD, 140, on(TREBLE_BOTTOM, 2)), // G4, slurred: struck
+          glyph(SHARP, 170, on(TREBLE_BOTTOM, 1)),
+          glyph(NOTEHEAD, 180, on(TREBLE_BOTTOM, 1)), // F#4
+          glyph(NOTEHEAD, 220, on(TREBLE_BOTTOM, 1)), // tied over the bar: still F#4
+        ],
+        curves: [
+          { left: tip(70, 0), right: tip(98, 0) },
+          { left: tip(110, 0), right: tip(138, 2) },
+          { left: tip(190, 1), right: tip(218, 1) },
+        ],
+      });
+      const { notes } = findNotes(content, emptyContext());
+      expect(names(notes)).toEqual(["E4@1", "E4@1", "G4@1", "F#4@1", "F#4@2"]);
+      expect(notes.map((note) => note.tied)).toEqual([false, true, false, false, true]);
+    });
+
+    it("carries a tie cut by the end of a system on to the next one", () => {
+      const content = page({
+        // Two treble staves with no barline joining them: two systems.
+        horizontal: [...staffLines(100), ...staffLines(300)],
+        glyphs: [
+          glyph(G_CLEF, 15, on(TREBLE_BOTTOM, 2), 10),
+          glyph(NOTEHEAD, 400, on(TREBLE_BOTTOM, 0)), // E4, tie runs off
+          glyph(G_CLEF, 15, on(324, 2), 10),
+          glyph(NOTEHEAD, 60, on(324, 0)), // E4, held on
+          glyph(NOTEHEAD, 100, on(324, 0)), // E4, struck again
+        ],
+        curves: [
+          { left: tip(410, 0), right: tip(495, 0) },
+          { left: tip(30, 0, 324), right: tip(58, 0, 324) },
+        ],
+      });
+      const { notes } = findNotes(content, emptyContext());
+      expect(notes.map((note) => note.tied)).toEqual([false, true, false]);
+    });
   });
 });

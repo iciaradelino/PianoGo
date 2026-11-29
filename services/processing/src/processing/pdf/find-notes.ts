@@ -1,5 +1,5 @@
 import { identifyGlyphs, type ClefLetter } from "./music-glyphs";
-import type { PageContent, PlacedGlyph, Segment } from "./read-page";
+import type { Curve, PageContent, PlacedGlyph, Segment } from "./read-page";
 
 /**
  * Turns the glyphs and lines of one page into named notes.
@@ -36,6 +36,8 @@ export type PdfNote = {
   alter: number;
   octave: number;
   measure: number;
+  /** Held on from the note before it by a tie, so not struck again. */
+  tied: boolean;
 };
 
 type Staff = {
@@ -52,15 +54,19 @@ export type Clef = { letter: ClefLetter; octaveShift: number; step: number };
 /** Alteration of each step index (C = 0 … B = 6) in the key signature. */
 export type Key = Map<number, number>;
 
+/** A tie that runs off the end of a system, by staff and pitch. */
+export type OpenTie = { staff: number; step: Step; octave: number; alter: number };
+
 /** What carries over from one system, or page, to the next. */
 export type ScoreContext = {
   clefs: Clef[];
   keys: Key[];
   measure: number;
+  openTies: OpenTie[];
 };
 
 export function emptyContext(): ScoreContext {
-  return { clefs: [], keys: [], measure: 1 };
+  return { clefs: [], keys: [], measure: 1, openTies: [] };
 }
 
 const MIN_STAFF_LINE_LENGTH = 40;
@@ -79,6 +85,9 @@ const KEY_SIGNATURE_REACH = 3;
 const BARLINE_END_TOLERANCE = 0.3;
 // How far beside a notehead a stem can be attached.
 const STEM_REACH = 0.3;
+// How far, in staff spaces, a tie's tip can sit from the notehead it joins.
+const TIE_REACH_X = 1.5;
+const TIE_REACH_Y = 1.5;
 
 // Diatonic number (octave * 7 + step index) of each clef's own line.
 const CLEF_PITCH: Record<ClefLetter, number> = {
@@ -429,10 +438,104 @@ function readStaff(
         alter: barAccidentals.get(diatonic) ?? key.get(stepIndex) ?? 0,
         octave: Math.floor(diatonic / 7),
         measure,
+        tied: false,
       });
     }
   }
   return { notes, clef, key };
+}
+
+/** The curves drawn over a system, including room for ledger-line notes. */
+function curvesOver(system: Staff[], curves: Curve[]) {
+  const reach = MAX_STEPS_OUTSIDE_STAFF * system[0].space;
+  const top = Math.min(...system.map((staff) => staff.top)) - reach;
+  const bottom = Math.max(...system.map((staff) => staff.bottom)) + reach;
+  const left = Math.min(...system.map((staff) => staff.left));
+  const right = Math.max(...system.map((staff) => staff.right));
+  const inside = ([x, y]: [number, number]) =>
+    y >= top && y <= bottom && x >= left - reach && x <= right + reach;
+  return curves.filter((curve) => inside(curve.left) && inside(curve.right));
+}
+
+type StaffNote = { note: PdfNote; staff: number };
+
+/** The notehead a tie's tip starts from (to its right) or ends at (to its left). */
+function headAt(
+  notes: StaffNote[],
+  [x, y]: [number, number],
+  side: "start" | "end",
+) {
+  let best: StaffNote | null = null;
+  let bestDistance = Infinity;
+  for (const candidate of notes) {
+    const { note } = candidate;
+    const reach = TIE_REACH_X * note.staffSpace;
+    const right = note.x + note.width;
+    const inX =
+      side === "start"
+        ? x >= note.x && x <= right + reach
+        : x >= note.x - reach && x <= right;
+    const centre = note.y + note.height / 2;
+    if (!inX || Math.abs(y - centre) > TIE_REACH_Y * note.staffSpace) continue;
+    const distance = Math.hypot(x - (side === "start" ? right : note.x), y - centre);
+    if (distance < bestDistance) {
+      best = candidate;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+/** Whether a note of the same staff lies after `from`, up to `x`. */
+function notesBefore(notes: StaffNote[], from: StaffNote, x: number) {
+  return notes.some(
+    ({ note, staff }) => staff === from.staff && note.x > from.note.x && note.x <= x,
+  );
+}
+
+function samePitch(a: { step: Step; octave: number }, b: { step: Step; octave: number }) {
+  return a.step === b.step && a.octave === b.octave;
+}
+
+/**
+ * Marks notes a tie holds on from the note before them. A tie is a curve
+ * between two noteheads of the same pitch; curves between different pitches
+ * are slurs and change nothing. A tie cut by the end of a system carries on
+ * to the first matching note of the same staff on the next one.
+ */
+function markTies(notes: StaffNote[], curves: Curve[], openTies: OpenTie[]) {
+  const stillOpen: OpenTie[] = [];
+  const ending: StaffNote[] = [];
+  for (const curve of curves) {
+    const start = headAt(notes, curve.left, "start");
+    const end = headAt(notes, curve.right, "end");
+    if (start && end) {
+      if (
+        end !== start &&
+        end.staff === start.staff &&
+        end.note.x > start.note.x &&
+        samePitch(start.note, end.note)
+      ) {
+        end.note.tied = true;
+        end.note.alter = start.note.alter;
+      }
+    } else if (start && !notesBefore(notes, start, curve.right[0])) {
+      const { step, octave, alter } = start.note;
+      stillOpen.push({ staff: start.staff, step, octave, alter });
+    } else if (end) {
+      ending.push(end);
+    }
+  }
+  for (const end of ending) {
+    const open = openTies.find(
+      (tie) => tie.staff === end.staff && samePitch(tie, end.note),
+    );
+    if (!open) continue;
+    openTies.splice(openTies.indexOf(open), 1);
+    end.note.tied = true;
+    end.note.alter = open.alter;
+  }
+  return stillOpen;
 }
 
 export function findNotes(content: PageContent, context: ScoreContext) {
@@ -465,8 +568,11 @@ export function findNotes(content: PageContent, context: ScoreContext) {
   const clefs = [...context.clefs];
   const keys = [...context.keys];
 
+  let openTies = [...context.openTies];
+
   for (const system of systems) {
     let bars = 0;
+    const systemNotes: StaffNote[] = [];
     system.forEach((staff, index) => {
       const result = readStaff(staff, itemsByStaff.get(staff) ?? [], {
         clef: clefs[index],
@@ -474,6 +580,7 @@ export function findNotes(content: PageContent, context: ScoreContext) {
         measure,
       });
       notes.push(...result.notes);
+      systemNotes.push(...result.notes.map((note) => ({ note, staff: index })));
       clefs[index] = result.clef;
       keys[index] = result.key;
       if (index === 0) {
@@ -481,7 +588,8 @@ export function findNotes(content: PageContent, context: ScoreContext) {
       }
     });
     measure += bars;
+    openTies = markTies(systemNotes, curvesOver(system, content.curves), openTies);
   }
 
-  return { notes, context: { clefs, keys, measure }, staves };
+  return { notes, context: { clefs, keys, measure, openTies }, staves };
 }

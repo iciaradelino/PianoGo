@@ -218,4 +218,20 @@ describe("readPage text", () => {
     );
     expect(content.glyphs).toEqual([]);
   });
+
+  it("collects each curve by its two tips", () => {
+    const content = read(
+      // A filled tie: out along the top, back along the bottom.
+      path(
+        ["moveTo", 100, 700],
+        ["curveTo", 110, 710, 140, 710, 150, 700],
+        ["curveTo", 140, 708, 110, 708, 100, 700],
+        ["closePath"],
+      ),
+      ["fill"],
+      path(["moveTo", 0, 100], ["lineTo", 10, 100]),
+      ["stroke"],
+    );
+    expect(content.curves).toEqual([{ left: [100, 100], right: [150, 100] }]);
+  });
 });
