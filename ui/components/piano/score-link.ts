@@ -102,6 +102,8 @@ export function pdfMeasures(notes: PdfNoteRecord[]): LinkedMeasure[] {
       const steps: { x: number; width: number; notes: LinkedNote[] }[] = [];
       const sorted = [...measure.notes].sort((a, b) => a.note.x - b.note.x);
       for (const { note, id: noteId } of sorted) {
+        // A tied note keeps sounding from the note before it.
+        if (note.tied) continue;
         const linked: LinkedNote = {
           id: noteId,
           midi: note.pianoKeyIndex + LOWEST_PIANO_MIDI,

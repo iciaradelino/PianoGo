@@ -32,6 +32,8 @@ export type PdfNoteRecord = {
   alter: number;
   octave: number;
   measure: number;
+  /** Held on from the note before it by a tie, so not struck again. */
+  tied: boolean;
   pianoKeyIndex: number;
 };
 
@@ -158,14 +160,14 @@ export function createAnnotationRepository(
           `DELETE FROM pdf_notes WHERE annotation_id = @id;
            INSERT INTO pdf_notes (
              annotation_id, page, x, y, width, height, staff_space, staff_bottom,
-             step, alteration, octave, measure, piano_key_index
+             step, alteration, octave, measure, tied, piano_key_index
            )
            SELECT @id, page, x, y, width, height, staffSpace, staffBottom,
-                  step, [alter], octave, measure, pianoKeyIndex
+                  step, [alter], octave, measure, tied, pianoKeyIndex
            FROM OPENJSON(@notes) WITH (
              page INT, x FLOAT, y FLOAT, width FLOAT, height FLOAT,
              staffSpace FLOAT, staffBottom FLOAT, step NCHAR(1), [alter] INT,
-             octave INT, measure INT, pianoKeyIndex INT
+             octave INT, measure INT, tied BIT, pianoKeyIndex INT
            );`,
         );
     });
@@ -372,7 +374,7 @@ export function createAnnotationRepository(
         .query<PdfNoteRecord>(
           `SELECT page, x, y, width, height,
                   staff_space AS staffSpace, staff_bottom AS staffBottom,
-                  step, alteration AS [alter], octave, measure,
+                  step, alteration AS [alter], octave, measure, tied,
                   piano_key_index AS pianoKeyIndex
            FROM pdf_notes
            JOIN annotations ON annotations.id = pdf_notes.annotation_id

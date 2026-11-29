@@ -14,7 +14,13 @@ export type ClefLetter = "G" | "F" | "C";
 export type MusicSymbol =
   | { kind: "notehead" }
   | { kind: "clef"; letter: ClefLetter; octaveShift: number }
-  | { kind: "accidental"; alter: number };
+  | { kind: "accidental"; alter: number }
+  /**
+   * An ottava mark: play `octaves` octaves higher (8va) or lower (8vb).
+   * `direction` is null for a bare number ("8", "15"), which means higher
+   * above the staff and lower below it.
+   */
+  | { kind: "ottava"; octaves: number; direction: 1 | -1 | null };
 
 type SymbolTable = Record<number, MusicSymbol>;
 
@@ -26,6 +32,10 @@ function clef(letter: ClefLetter, octaveShift = 0): MusicSymbol {
 
 function accidental(alter: number): MusicSymbol {
   return { kind: "accidental", alter };
+}
+
+function ottava(octaves: number, direction: 1 | -1 | null): MusicSymbol {
+  return { kind: "ottava", octaves, direction };
 }
 
 // https://w3c.github.io/smufl/latest/tables/
@@ -54,6 +64,18 @@ const SMUFL: SymbolTable = {
   0xe262: accidental(1),
   0xe263: accidental(2),
   0xe264: accidental(-2),
+  0xe510: ottava(1, null), // ottava
+  0xe511: ottava(1, 1), // ottavaAlta
+  0xe512: ottava(1, -1), // ottavaBassa
+  0xe513: ottava(1, -1), // ottavaBassaBa
+  0xe51c: ottava(1, -1), // ottavaBassaVb
+  0xe514: ottava(2, null), // quindicesima
+  0xe515: ottava(2, 1), // quindicesimaAlta
+  0xe516: ottava(2, -1), // quindicesimaBassa
+  0xe51d: ottava(2, -1), // quindicesimaBassaMb
+  0xe517: ottava(3, null), // ventiduesima
+  0xe518: ottava(3, 1), // ventiduesimaAlta
+  0xe519: ottava(3, -1), // ventiduesimaBassa
 };
 
 // MuseScore 2.x fonts/mscore/glyphnames.json

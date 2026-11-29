@@ -297,7 +297,7 @@ components:
     PdfNote:
       type: object
       description: One note head, in PDF points from the page's top-left corner.
-      required: [page, x, y, width, height, staffSpace, staffBottom, step, alter, octave, measure, pianoKeyIndex]
+      required: [page, x, y, width, height, staffSpace, staffBottom, step, alter, octave, measure, tied, pianoKeyIndex]
       properties:
         page: { type: integer, minimum: 1 }
         x: { type: number }
@@ -310,6 +310,7 @@ components:
         alter: { type: integer, description: Semitones from the natural note (♭ = -1). }
         octave: { type: integer, description: Scientific pitch octave (middle C is C4). }
         measure: { type: integer, minimum: 1 }
+        tied: { type: boolean, description: "Held on from the note before it by a tie, so not struck again." }
         pianoKeyIndex: { type: integer, description: Key on an 88-key piano counted from A0 (0); C8 is 87. }
 
     Error:
