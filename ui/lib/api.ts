@@ -37,12 +37,17 @@ export function processingUrl(path: string) {
 // serviceFetch retries network errors, 502, 504 and non-JSON 503s with
 // backoff for up to WAKE_BUDGET_MS, and while it does, the service is listed
 // as "waking" so the UI can say so instead of showing a blank or hung page.
+// Container Apps often holds the first request open while the container
+// starts instead of failing it, so a read with no answer after SLOW_MS also
+// counts as waking. Writes (uploads, processing) can be slow on their own, so
+// they only count once an attempt has failed.
 // Those failures mean the request never reached the service, so retrying a
 // write does not apply it twice. Each attempt has its own timeout; a write that
 // timed out may have reached it, so only reads are retried after a timeout.
 const ATTEMPT_TIMEOUT_MS = 35_000;
 const WAKE_BUDGET_MS = 90_000;
 const BACKOFF_MS = [2_000, 4_000, 8_000];
+const SLOW_MS = 3_000;
 
 export type ServiceName = "library" | "processing";
 
@@ -95,6 +100,14 @@ export async function serviceFetch(url: string, init?: RequestInit) {
   const service = serviceOf(url);
   const deadline = Date.now() + WAKE_BUDGET_MS;
   let isWaking = false;
+  const markWaking = () => {
+    if (isWaking) return;
+    isWaking = true;
+    setWaking(service, 1);
+  };
+  const method = (init?.method ?? "GET").toUpperCase();
+  const isRead = method === "GET" || method === "HEAD";
+  const slowTimer = isRead ? setTimeout(markWaking, SLOW_MS) : undefined;
 
   try {
     for (let attempt = 0; ; attempt++) {
@@ -109,8 +122,7 @@ export async function serviceFetch(url: string, init?: RequestInit) {
         // The caller cancelled: stop at once.
         if (init?.signal?.aborted) throw error;
         // A timed-out write may have reached the service: don't send it again.
-        const method = (init?.method ?? "GET").toUpperCase();
-        if (timeout.aborted && method !== "GET" && method !== "HEAD") throw error;
+        if (timeout.aborted && !isRead) throw error;
         retry = error;
       }
 
@@ -119,13 +131,11 @@ export async function serviceFetch(url: string, init?: RequestInit) {
         if (retry instanceof Response) return retry;
         throw retry;
       }
-      if (!isWaking) {
-        isWaking = true;
-        setWaking(service, 1);
-      }
+      markWaking();
       await new Promise((resolve) => setTimeout(resolve, pause));
     }
   } finally {
+    clearTimeout(slowTimer);
     if (isWaking) setWaking(service, -1);
   }
 }
